@@ -24,3 +24,17 @@ jobs:
           npx --no-install playwright install chromium --only-shell
       - name: Verify synthetic WebRTC video and PCM without capture devices
         run: node tools/webrtc/check.cjs
+
+  native-tracks:
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the pinned Windows x64 libwebrtc SDK
+        run: cmake -S tools/webrtc/native -B build -A x64
+      - name: Compile the callback probe
+        run: cmake --build build --config Release
+      - name: Check I420, PCM and independent callback removal
+        run: ctest --test-dir build -C Release -V
