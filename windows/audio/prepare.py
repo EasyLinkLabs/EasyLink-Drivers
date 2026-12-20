@@ -15,6 +15,13 @@ if dest.exists():
 dest.mkdir(parents=True)
 for name in ['Directory.Build.props','LICENSE','packages.config']:
     shutil.copyfile(repo/name,dest/name)
+# The 28000.3231 kit dropped the VS 2022 (MSBuild 17) driver tasks.
+for name in ('Directory.Build.props', 'packages.config'):
+    path=dest/name
+    data=path.read_text(encoding='utf-8-sig')
+    if '10.0.28000.3231' not in data:
+        raise SystemExit('Unexpected WDK references')
+    path.write_text(data.replace('10.0.28000.3231', '10.0.26100.6584'),encoding='utf-8')
 cfg=dest/'packages.config'
 cfg.write_text(''.join(line for line in cfg.read_text(encoding='utf-8-sig').splitlines(True)
                        if '.arm64' not in line),encoding='utf-8')
