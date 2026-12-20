@@ -1,8 +1,9 @@
 // Developer-only browser loopback. No getUserMedia, signaling server or STUN/TURN server.
 const { chromium } = require('playwright');
 const path = require('node:path');
+const meterSource = require('node:fs').readFileSync(path.join(__dirname, 'pcm-meter.js'), 'utf8');
 
-async function run(kinds) {
+async function run({kinds, meterSource}) {
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   function check(condition, reason) {
     if (!condition) throw new Error(kinds.join('+') + ': ' + reason);
@@ -49,7 +50,12 @@ async function run(kinds) {
     if (kinds.includes('audio')) {
       audio = new AudioContext({sampleRate: 48000, sinkId: {type: 'none'}});
       await audio.resume();
-      await audio.audioWorklet.addModule('/pcm-meter.js');
+      const module = URL.createObjectURL(new Blob([meterSource], {type: 'text/javascript'}));
+      try {
+        await audio.audioWorklet.addModule(module);
+      } finally {
+        URL.revokeObjectURL(module);
+      }
       const tone = audio.createOscillator();
       tone.frequency.value = 440;
       const volume = audio.createGain();
@@ -220,8 +226,6 @@ async function main() {
           case 'http://localhost/':
             return route.fulfill({contentType: 'text/html', body: '<button>Run</button>',
               headers: {'Permissions-Policy': 'camera=(), microphone=()'}});
-          case 'http://localhost/pcm-meter.js':
-            return route.fulfill({path: path.join(__dirname, 'pcm-meter.js')});
           default:
             return route.abort();
         }
@@ -231,7 +235,7 @@ async function main() {
       let timeout;
       try {
         const result = await Promise.race([
-          page.evaluate(run, kinds),
+          page.evaluate(run, {kinds, meterSource}),
           new Promise((_, reject) => {
             timeout = setTimeout(() => reject(new Error('Probe timeout')), 35000);
           })
