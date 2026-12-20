@@ -54,13 +54,15 @@ def prepare(app):
 
 def standalone(app):
     """Share the Android opt-in protocol while retaining stock macOS mute."""
-    paths = ["lib/media.dart", "lib/media_rtc.dart", "lib/media_session.dart"]
+    paths = ["lib/media.dart", "lib/media_rtc.dart", "lib/media_session.dart",
+             "test/media_preview_test.dart"]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / "lib").mkdir()
+        (root / "test").mkdir()
         for path in paths:
             shutil.copyfile(app / path, root / path)
-        subprocess.run(["git", "apply", "--include=lib/*",
+        subprocess.run(["git", "apply", "--include=lib/*", "--include=test/media_preview_test.dart",
                         str(DRIVERS / "windows/bridge/client.patch")], cwd=root, check=True)
         rtc = root / "lib/media_rtc.dart"
         src = rtc.read_text()
@@ -78,6 +80,7 @@ def standalone(app):
         for path in paths:
             shutil.copyfile(root / path, app / path)
     prepare(app)
+    shutil.copyfile(HERE / "tests/mac_audio_test.dart", app / "test/mac_audio_test.dart")
 
 
 if __name__ == "__main__":

@@ -136,8 +136,9 @@ class _MacMicOutputState extends State<MacMicOutput>
 
   @override
   Widget build(BuildContext context) {
-    if (defaultTargetPlatform != TargetPlatform.macOS)
+    if (defaultTargetPlatform != TargetPlatform.macOS) {
       return const SizedBox.shrink();
+    }
     return SwitchListTile(
       contentPadding: EdgeInsets.zero,
       title: const Text('输出到 EasyLink Microphone'),

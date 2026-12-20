@@ -26,7 +26,6 @@ jobs:
       - name: Prepare an isolated macOS plugin and verify WebRTC-SDK 150.7871.09
         run: |
           python3 macos/audio/rtc/prepare.py build/EasyLink/app
-          cp macos/audio/rtc/tests/mac_audio_test.dart build/EasyLink/app/test/
           cd build
           curl --fail --location --silent --show-error --retry 3 -o sdk.zip \
             https://github.com/webrtc-sdk/Specs/releases/download/150.7871.09/WebRTC.xcframework.zip
@@ -53,7 +52,7 @@ jobs:
           flutter precache --macos
           flutter pub get
           flutter analyze --no-pub
-          flutter test --no-pub test/mac_audio_test.dart
+          flutter test --no-pub test/mac_audio_test.dart test/media_preview_test.dart -r expanded
       - name: Compile and link the real plugin with FlutterMacOS and flutter_webrtc headers
         run: |
           SDK="$PWD/build/WebRTC.xcframework/macos-arm64_x86_64"
