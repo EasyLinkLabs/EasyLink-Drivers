@@ -43,5 +43,14 @@ int main() {
     CloseHandle(producer);
     for (int i = 0; i < 100 && reader->Latest()[0] != 16; ++i) Sleep(2);
     if (reader->Latest()[0] != 16) return 12;
+    // Reject a pipe owned by a different principal. The null SID never
+    // matches a legitimate process owner, even on an elevated test host.
+    producer = CreateNamedPipeW(kTestPipe, PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+        1, packetSize, 0, 100, nullptr);
+    if (producer == INVALID_HANDLE_VALUE || FAILED(reader->Reset(L"S-1-0-0"))) return 13;
+    if (reader->Latest()[0] != 16) return 14;
+    if (WriteFile(producer, bytes, 1, &wrote, nullptr)) return 15;
+    CloseHandle(producer);
     return 0;
 }

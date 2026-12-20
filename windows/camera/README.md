@@ -12,7 +12,7 @@ cmake --build build --config Release --parallel 2
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-构建产物位于 `build/Release`。CI 不执行注册脚本或控制程序。跨平台测试检查 NV12 帧头、时效和黑帧。Windows 额外使用隔离的本机测试管道验证部分写入、接收和断开。测试需要 Windows SDK 编译但无需摄像头。Linux 或 macOS 可省略生成器和架构参数，仅编译和运行帧测试。
+构建产物位于 `build/Release`。CI 不执行注册脚本或控制程序。跨平台测试检查 NV12 帧头、时效和黑帧。Windows 额外使用隔离的本机测试管道验证部分写入、接收、拒绝错误 SID 和断开。测试还会直接加载 DLL，检查 COM 导出、工厂激活和 NV12 流描述符，不注册设备。缺少媒体运行库的 Windows Server 会明确跳过激活测试。测试需要 Windows SDK 编译但无需摄像头。Linux 或 macOS 可省略生成器和架构参数，仅编译和运行帧测试。
 
 ## 数据路径
 
