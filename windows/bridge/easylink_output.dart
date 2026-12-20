@@ -133,14 +133,20 @@ class _EasyLinkOutputState extends State<EasyLinkOutput>
     super.dispose();
   }
 
+  String get _status {
+    if (_pending) return '正在开启…';
+    if (!_active) return '开启后，电脑上有权限的其他应用可以使用这路内容。';
+    return _video
+        ? '正在发送画面。请在会议软件中选择已安装的 EasyLink Camera。'
+        : '正在发送声音。请在会议软件中选择 EasyLink Microphone。';
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!Platform.isWindows) return const SizedBox.shrink();
     return SwitchListTile(
       title: Text(_video ? '输出到 EasyLink Camera' : '输出到 EasyLink Microphone'),
-      subtitle: Text(
-        _error ?? (_active ? '已开启，其他有权限的应用可以访问。' : '开启后，其他有权限的应用可以使用这路内容。'),
-      ),
+      subtitle: Text(_error ?? _status),
       value: _active,
       onChanged: !widget.approved || !widget.track.enabled || _pending
           ? null

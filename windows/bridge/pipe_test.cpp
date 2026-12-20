@@ -47,5 +47,15 @@ int main() {
     writer.Stop();
     if (!writer.Start()) return 9;
     writer.Stop(); // cancellation while awaiting ConnectNamedPipe
+    if (!writer.Start()) return 10;
+    const auto start = GetTickCount64();
+    while (GetTickCount64() - start < 2200) {
+        sample->header.captureTickMs = GetTickCount64();
+        writer.Submit(sample.get(), sizeof(*sample), sample->header.captureTickMs);
+        Sleep(50);
+    }
+    // Fresh incoming video must not replace explicit foreground renewals.
+    if (writer.Renew()) return 11;
+    writer.Stop();
     std::cout << "No local fallback, exclusive writer, owner check, consumer, stale frame and stop OK\n";
 }

@@ -134,9 +134,53 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(calls.last, 'stop');
       await click();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(calls.last, 'stop');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(calls.where((v) => v == 'start'), hasLength(3));
+      await click();
       await tester.pumpWidget(const SizedBox.shrink());
       expect(calls.last, 'stop');
-      expect(calls.where((v) => v == 'start'), hasLength(3));
+      expect(calls.where((v) => v == 'start'), hasLength(4));
+    },
+    skip: !Platform.isWindows,
+  );
+
+  testWidgets(
+    'local IDs and missing audio devices cannot activate output',
+    (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const channel = MethodChannel('FlutterWebRTC.Method');
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add((call.arguments as Map)['action'] as String);
+        return false;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (final peer in ['local', '', 'pc']) {
+        final track = MediaStreamTrackNative(
+          'audio',
+          'lab',
+          'audio',
+          true,
+          peer,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: EasyLinkOutput(track: track, approved: true)),
+          ),
+        );
+        await tester.tap(find.byType(SwitchListTile));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('无法输出声音'), findsOneWidget);
+        expect(
+          tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+          isFalse,
+        );
+        expect(calls, peer == 'pc' ? ['start', 'stop'] : isEmpty);
+      }
     },
     skip: !Platform.isWindows,
   );
