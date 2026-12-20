@@ -1,0 +1,280 @@
+--- a/test/media_preview_test.dart
++++ b/test/media_preview_test.dart
+@@ -269,5 +269,5 @@
+       expect(find.text('扫码连接'), phone ? findsOneWidget : findsNothing);
+       expect(find.text('停止共享'), findsNothing);
+-      expect(find.textContaining('会议软件暂时无法'), findsOneWidget);
++      expect(find.textContaining('系统输出仅供测试'), findsOneWidget);
+       expect(tester.takeException(), isNull);
+     }
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -16,5 +16,6 @@
+   flutter_localizations:
+     sdk: flutter
+-  flutter_webrtc: 1.8.0
++  flutter_webrtc:
++    path: ../../plugin
+   mobile_scanner: ^7.2.0
+   path: ^1.9.1
+--- a/pubspec.lock
++++ b/pubspec.lock
+@@ -217,8 +217,7 @@
+     dependency: "direct main"
+     description:
+-      name: flutter_webrtc
+-      sha256: "3f5df50b5dffdd6c307068c5a3bb53700711a97ec1e2be3e4d941d640269d87f"
+-      url: "https://pub.dev"
+-    source: hosted
++      path: "../../plugin"
++      relative: true
++    source: path
+     version: "1.8.0"
+   hooks:
+--- a/lib/media.dart
++++ b/lib/media.dart
+@@ -5,4 +5,5 @@
+ import 'package:flutter/services.dart';
+ import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoView;
++import 'package:flutter_webrtc/easylink_output.dart';
+ import 'package:qr_flutter/qr_flutter.dart';
+
+@@ -41,4 +42,6 @@
+   bool _camera = false;
+   bool _microphone = false;
++  bool _cameraOutput = false;
++  bool _micOutput = false;
+   String? _error;
+   MediaHost? _host;
+@@ -84,4 +87,6 @@
+       _camera = false;
+       _microphone = false;
++      _cameraOutput = false;
++      _micOutput = false;
+     });
+   }
+@@ -171,5 +176,5 @@
+       },
+       child: Scaffold(
+-        appBar: AppBar(title: const Text('音视频预览')),
++        appBar: AppBar(title: const Text('音视频预览 · 实验版')),
+         body: SafeArea(
+           child: Center(
+@@ -215,5 +220,5 @@
+                   const SizedBox(height: 20),
+                   Text(
+-                    '测试功能 · 仅在易连内预览，会议软件暂时无法选择为系统摄像头或麦克风。',
++                    '系统输出仅供测试。需手机另行授权，电脑安装实验设备并手动开启。离开本页即停止。',
+                     style: theme.textTheme.bodySmall,
+                   ),
+@@ -341,4 +346,6 @@
+       ),
+       const SizedBox(height: 16),
++      if (s.allowCamera) const Text('本次允许电脑将画面提供给其他应用。'),
++      if (s.allowMicrophone) const Text('本次允许电脑将声音提供给其他应用。'),
+       if (s.phase == PreviewPhase.choosing) ...[
+         SwitchListTile(
+@@ -347,5 +354,8 @@
+           title: const Text('摄像头'),
+           value: _camera,
+-          onChanged: (v) => setState(() => _camera = v),
++          onChanged: (v) => setState(() {
++            _camera = v;
++            if (!v) _cameraOutput = false;
++          }),
+         ),
+         SwitchListTile(
+@@ -354,11 +364,32 @@
+           title: const Text('麦克风'),
+           value: _microphone,
+-          onChanged: (v) => setState(() => _microphone = v),
+-        ),
++          onChanged: (v) => setState(() {
++            _microphone = v;
++            if (!v) _micOutput = false;
++          }),
++        ),
++        if (_camera || _microphone)
++          const Text('以下授权可选。授权后，电脑上有权限的其他应用也能使用本次内容。'),
++        if (_camera)
++          CheckboxListTile(
++            title: const Text('允许电脑把画面提供给其他应用'),
++            value: _cameraOutput,
++            onChanged: (v) => setState(() => _cameraOutput = v == true),
++          ),
++        if (_microphone)
++          CheckboxListTile(
++            title: const Text('允许电脑把声音提供给其他应用'),
++            value: _micOutput,
++            onChanged: (v) => setState(() => _micOutput = v == true),
++          ),
+         const SizedBox(height: 12),
+         FilledButton(
+           onPressed: !_camera && !_microphone
+               ? null
+-              : () => s.request((camera: _camera, microphone: _microphone)),
++              : () => s.request(
++                  (camera: _camera, microphone: _microphone),
++                  outputCamera: _cameraOutput,
++                  outputMicrophone: _micOutput,
++                ),
+           child: const Text('提交预览请求'),
+         ),
+@@ -445,4 +476,23 @@
+             subtitle: const Text('建议戴上耳机，避免产生回声。'),
+             onChanged: engine.canMonitor ? s.setMonitor : null,
++          ),
++      ],
++      if (s.active && phone && s.allowCamera) const Text('已允许电脑将画面提供给其他应用。'),
++      if (s.active && phone && s.allowMicrophone)
++        const Text('已允许电脑将声音提供给其他应用。'),
++      if (s.active && !phone && Platform.isWindows) ...[
++        if (!s.allowCamera && !s.allowMicrophone)
++          const Text('手机仅允许预览。系统输出需要实验版手机端在配对时另行授权。'),
++        if (s.allowCamera && engine.receivedVideo != null)
++          EasyLinkOutput(
++            key: ObjectKey(engine.receivedVideo),
++            track: engine.receivedVideo!,
++            approved: s.canOutputCamera && engine.firstFrame,
++          ),
++        if (s.allowMicrophone && engine.receivedAudio != null)
++          EasyLinkOutput(
++            key: ValueKey((engine.receivedAudio, s.muteEpoch)),
++            track: engine.receivedAudio!,
++            approved: s.canOutputMicrophone,
+           ),
+       ],
+--- a/lib/media_session.dart
++++ b/lib/media_session.dart
+@@ -52,4 +52,12 @@
+   bool muted = false;
+   bool monitor = false;
++  bool _allowCamera = false;
++  bool _allowMicrophone = false;
++  int muteEpoch = 0;
++
++  bool get allowCamera => !ended && camera && _allowCamera;
++  bool get allowMicrophone => !ended && microphone && _allowMicrophone;
++  bool get canOutputCamera => !phone && active && allowCamera;
++  bool get canOutputMicrophone => !phone && active && allowMicrophone && !muted;
+   bool busy = false;
+   bool showSettings = false;
+@@ -91,4 +99,6 @@
+         camera = video;
+         microphone = audio;
++        _allowCamera = video && message['outputCamera'] == true;
++        _allowMicrophone = audio && message['outputMicrophone'] == true;
+         phase = PreviewPhase.review;
+       case {'type': 'approved'} when phone && phase == PreviewPhase.waiting:
+@@ -105,4 +115,5 @@
+               microphone &&
+               (active || phase == PreviewPhase.connecting):
++        if (value) muteEpoch++;
+         muted = value;
+       case {'type': 'off', 'kind': String kind}
+@@ -126,5 +137,9 @@
+   }
+
+-  void request(MediaChoice choice) {
++  void request(
++    MediaChoice choice, {
++    bool outputCamera = false,
++    bool outputMicrophone = false,
++  }) {
+     if (!phone ||
+         phase != PreviewPhase.choosing ||
+@@ -134,8 +149,16 @@
+     camera = choice.camera;
+     microphone = choice.microphone;
++    _allowCamera = camera && outputCamera;
++    _allowMicrophone = microphone && outputMicrophone;
+     phase = PreviewPhase.waiting;
+     _changed();
+     unawaited(
+-      _emit({'type': 'request', 'camera': camera, 'microphone': microphone}),
++      _emit({
++        'type': 'request',
++        'camera': camera,
++        'microphone': microphone,
++        if (_allowCamera) 'outputCamera': true,
++        if (_allowMicrophone) 'outputMicrophone': true,
++      }),
+     );
+   }
+--- a/lib/media_rtc.dart
++++ b/lib/media_rtc.dart
+@@ -127,4 +127,7 @@
+   final _senders = <String, RTCRtpSender>{};
+   MediaStreamTrack? _incomingAudio;
++  MediaStreamTrack? _incomingVideo;
++  MediaStreamTrack? get receivedAudio => _incomingAudio;
++  MediaStreamTrack? get receivedVideo => _incomingVideo;
+   RTCVideoRenderer? renderer;
+   PreviewStats stats = const PreviewStats();
+@@ -197,5 +200,7 @@
+       if (event.track.kind == 'audio' && choice.microphone) {
+         // Keep the speaker off before the answer goes to the phone.
+-        event.track.enabled = false;
++        // The Windows plugin has already set playout volume to zero
++        // synchronously in OnTrack. Keep its received PCM sink independent.
++        if (_incomingAudio != null) return onLost();
+         _incomingAudio = event.track;
+         onChange();
+@@ -203,4 +208,6 @@
+           choice.camera &&
+           event.streams.isNotEmpty) {
++        if (_incomingVideo != null) return onLost();
++        _incomingVideo = event.track;
+         unawaited(_display(event.streams.first, event.track));
+       } else {
+@@ -303,5 +310,13 @@
+
+   bool get canMonitor => _incomingAudio != null;
+-  void monitor(bool listen) => _incomingAudio?.enabled = listen;
++  void monitor(bool listen) {
++    final audio = _incomingAudio;
++    if (audio == null || _closed) return;
++    unawaited(
++      Helper.setVolume(listen ? 1 : 0, audio).catchError((Object _) {
++        if (!_closed) onLost();
++      }),
++    );
++  }
+
+   Future<void> switchCamera() async {
+--- a/windows/CMakeLists.txt
++++ b/windows/CMakeLists.txt
+@@ -5,5 +5,5 @@
+ # The name of the executable created for the application. Change this to change
+ # the on-disk name of your application.
+-set(BINARY_NAME "easylink")
++set(BINARY_NAME "easylink_bridge")
+
+ # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
+--- a/windows/runner/main.cpp
++++ b/windows/runner/main.cpp
+@@ -28,5 +28,5 @@
+   Win32Window::Point origin(10, 10);
+   Win32Window::Size size(1280, 720);
+-  if (!window.Create(L"EasyLink", origin, size)) {
++  if (!window.Create(L"EasyLink Lab", origin, size)) {
+     return EXIT_FAILURE;
+   }
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -22,5 +22,5 @@
+     defaultConfig {
+         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+-        applicationId = "io.easylinklabs.easylink"
++        applicationId = "io.easylinklabs.easylink.bridge"
+         // You can update the following values to match your application needs.
+         // For more information, see: https://flutter.dev/to/review-gradle-config.
+--- a/android/app/src/main/AndroidManifest.xml
++++ b/android/app/src/main/AndroidManifest.xml
+@@ -13,5 +13,5 @@
+     <application
+         android:allowBackup="false"
+-        android:label="EasyLink"
++        android:label="EasyLink Lab"
+         android:name="${applicationName}"
+         android:icon="@mipmap/ic_launcher">

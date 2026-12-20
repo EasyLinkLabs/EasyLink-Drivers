@@ -16,15 +16,22 @@ namespace {
 // Never use FlutterWebRTCBase::MediaTrackForId. It includes local camera,
 // microphone and screen tracks and is not scoped to this approved connection.
 scoped_refptr<RTCMediaTrack> Received(RTCPeerConnection* pc,
-                                      const std::string& id, const std::string& kind) {
+                                      const std::string& id, const std::string& kind,
+                                      std::string& receiverId) {
     if (!pc || pc->peer_connection_state() != RTCPeerConnectionStateConnected) return {};
+    scoped_refptr<RTCMediaTrack> match;
     for (const auto& receiver : pc->receivers().std_vector()) {
         const auto track = receiver->track();
         if (track && track->state() == RTCMediaTrack::kLive &&
             track->enabled() && track->id().std_string() == id &&
-            track->kind().std_string() == kind) return track;
+            track->kind().std_string() == kind) {
+            if (match) return {}; // Ambiguous receiver.
+            receiverId = receiver->id().std_string();
+            if (receiverId.empty()) return {};
+            match = track;
+        }
     }
-    return {};
+    return match;
 }
 } // namespace
 
@@ -36,7 +43,8 @@ public:
     const std::string connection;
     const std::string trackId;
 
-    bool Attach(const scoped_refptr<RTCMediaTrack>& source) {
+    bool Attach(const scoped_refptr<RTCMediaTrack>& source, const std::string& receiverId) {
+        receiverId_ = receiverId;
         if (source->kind().std_string() == "video") {
             frame_ = std::make_unique<VideoBlock>();
             if (!pipe_.Start()) return false;
@@ -60,8 +68,18 @@ public:
         feed_.Stop();
     }
 
-    bool Renew(RTCMediaTrack* source) {
-        if (!Live() || !source || (source != video_.get() && source != audio_.get())) return false;
+    bool Renew(RTCPeerConnection* pc, const std::string& kind) {
+        // RTCRtpReceiverImpl::track() allocates a new SDK wrapper on each
+        // call. Match the receiver identity, not the wrapper address. Never
+        // attach to a new track during a renewal.
+        std::string receiverId;
+        if (!Live() || !Received(pc, trackId, kind, receiverId) ||
+            receiverId != receiverId_) return false;
+        const RTCMediaTrack* original = video_
+            ? static_cast<RTCMediaTrack*>(video_.get())
+            : static_cast<RTCMediaTrack*>(audio_.get());
+        if (!original || !original->enabled() || original->state() != RTCMediaTrack::kLive)
+            return false;
         consent_ = GetTickCount64();
         return video_ ? pipe_.Renew() : feed_.Active();
     }
@@ -94,6 +112,7 @@ private:
         return live_ && now - sample < 1000 && now - consent < 2000;
     }
 
+    std::string receiverId_;
     scoped_refptr<RTCVideoTrack> video_;
     scoped_refptr<RTCAudioTrack> audio_;
     PipeWriter pipe_;
@@ -115,10 +134,11 @@ bool RemoteOutput::Command(RTCPeerConnection* pc, const std::string& connection,
     auto& sink = kind == "video" ? camera_ : mic_;
     if (action == "start") {
         if (!userConfirmed || sink) return false;
-        const auto source = Received(pc, track, kind);
+        std::string receiverId;
+        const auto source = Received(pc, track, kind, receiverId);
         if (!source) return false;
         auto pending = std::make_unique<Sink>(connection, track);
-        if (!pending->Attach(source)) return false;
+        if (!pending->Attach(source, receiverId)) return false;
         sink = std::move(pending);
         return true;
     }
@@ -127,7 +147,7 @@ bool RemoteOutput::Command(RTCPeerConnection* pc, const std::string& connection,
         sink.reset();
         return true;
     }
-    if (action == "renew" && sink->Renew(Received(pc, track, kind).get())) return true;
+    if (action == "renew" && sink->Renew(pc, kind)) return true;
     sink.reset();
     return false;
 }

@@ -38,31 +38,45 @@ jobs:
           channel: stable
           flutter-version: '3.41.9'
           cache: true
-      - name: Verify and adapt private plugin copy
-        run: python windows/bridge/prepare.py local_plugin
-      - name: Check Dart output control
-        working-directory: local_plugin
+      - name: Prepare isolated EasyLink and WebRTC sources
+        run: python windows/bridge/prepare.py --client lab
+      - name: Check local plugin and two independent grants
+        working-directory: lab/EasyLink/app
         run: |
-          flutter pub get --no-example
+          flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dart analyze lib/easylink_output.dart
-      - name: Compile a Windows host with the patched plugin
+          flutter analyze --no-pub lib/media.dart lib/media_rtc.dart lib/media_session.dart test/output_test.dart
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter test --no-pub test/media_preview_test.dart test/output_test.dart
+      - name: Compile EasyLink Lab for Windows x64
+        working-directory: lab/EasyLink/app
         run: |
-          flutter create --platforms=windows --empty --no-pub bridge_host
+          flutter build windows --release --no-pub
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cd bridge_host
-          @'
-          name: bridge_host
-          environment:
-            sdk: ^3.11.5
-          dependencies:
-            flutter:
-              sdk: flutter
-            flutter_webrtc:
-              path: ../local_plugin
-          '@ | Set-Content -Path pubspec.yaml -Encoding utf8
-          flutter build windows --release
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($name in 'libwebrtc.dll','flutter_webrtc_plugin.dll') {
+          foreach ($name in 'easylink_bridge.exe','libwebrtc.dll','flutter_webrtc_plugin.dll','data/app.so') {
             if (!(Test-Path "build/windows/x64/runner/Release/$name")) { throw "Missing $name" }
           }
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Prepare isolated EasyLink and WebRTC sources
+        run: python windows/bridge/prepare.py --client lab
+      - name: Compile opt-in Android companion
+        working-directory: lab/EasyLink/app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug --no-pub --target-platform android-arm64
+          test -s build/app/outputs/flutter-apk/app-debug.apk
