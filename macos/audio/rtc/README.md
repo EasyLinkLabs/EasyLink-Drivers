@@ -15,15 +15,37 @@
 
 ```sh
 lab="$(mktemp -d)"
-git -C ../EasyLink archive 87f4a930b41a4f222918d02fcd00a4e59ba60b03 app | tar -xf - -C "$lab"
-python3 macos/audio/rtc/prepare.py "$lab/app"
-cd "$lab/app"
+mkdir "$lab/EasyLink"
+git -C ../EasyLink archive 87f4a930b41a4f222918d02fcd00a4e59ba60b03 app tool | tar -xf - -C "$lab/EasyLink"
+python3 macos/audio/rtc/prepare.py "$lab/EasyLink/app"
+cd "$lab/EasyLink/app"
 flutter pub get
 flutter analyze --no-pub
 flutter test --no-pub test/mac_audio_test.dart test/media_preview_test.dart
 ```
 
 同时验证摄像头时，使用 [macos/bridge/prepare.py](../../bridge/prepare.py) 的 `--audio` 选项生成联合副本。它只调用这里的 `prepare(app)`，无需重复处理同一个目录。实验版插件使用 CocoaPods，构建环境须与 EasyLink 的 Apple 工作流一致。无需安装驱动即可运行测试。
+
+## 实际配对还需要 EasyLink-Core
+
+运行配对时，电脑端 [MediaHost.create](https://github.com/EasyLinkLabs/EasyLink/blob/87f4a930b41a4f222918d02fcd00a4e59ba60b03/app/lib/media_signal.dart) 通过原生 Core 的 `identity` 请求，为本次会话创建临时 TLS 证书、私钥和指纹。缺少 `libeasylink_core.dylib` 时，即使界面可以启动，电脑也无法提供配对服务。上面的合成测试和独立音频 CI 不会发起真实配对。
+
+在已配置 Xcode、Rust stable、Flutter 3.41.9 和 CocoaPods 的 Mac 构建环境里，沿用上文同一终端中的 `$lab`。客户端和 Core 需放在同一父目录下。Core 固定为客户端工作流指定的 [aeaa308](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)。
+
+```sh
+git clone https://github.com/EasyLinkLabs/EasyLink-Core.git "$lab/EasyLink-Core"
+git -C "$lab/EasyLink-Core" checkout --detach aeaa30842f97706dac5579115399207baf0f0a26
+sh "$lab/EasyLink-Core/prepare.sh"
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+python3 "$lab/EasyLink/tool/build_core.py" macos --release
+cd "$lab/EasyLink/app"
+flutter build macos --release --no-pub
+core=build/macos/Build/Products/Release/easylink.app/Contents/Frameworks/libeasylink_core.dylib
+lipo "$core" -verify_arch arm64 x86_64
+nm -gU "$core" | grep ' _el_start_v1$'
+```
+
+该流程只准备实验客户端，不会安装 HAL。构建机的 Flutter 依赖解析应采用 CocoaPods，与 [Apple 构建工作流](https://github.com/EasyLinkLabs/EasyLink/blob/87f4a930b41a4f222918d02fcd00a4e59ba60b03/.github/workflows/apple.yml) 保持一致。仅完成编译或使用临时签名均不能证明正式 HAL 写入授权可用。实际音频输出仍须由同一 Apple Team ID 签署标识符为 `io.easylinklabs.easylink` 的客户端，并按照 [HAL 发布与实机验收](../README.md) 完成验证。
 
 ## 数据与授权
 
