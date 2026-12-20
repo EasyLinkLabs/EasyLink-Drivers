@@ -75,6 +75,11 @@ def prepare(source, destination, with_audio=False):
     for file in ["Host/Writer.c", "Host/Writer.h", "Shared/Frame.c", "Shared/Frame.h",
                  "Shared/FramePolicy.h"]:
         output = package / "macos/Classes" / file
+        # With Clang modules, CoreMediaIO imports Foundation through its
+        # umbrella header. The standalone C writer therefore needs ObjC mode
+        # in the generated CocoaPods target. Its C ABI stays unchanged.
+        if file == "Host/Writer.c":
+            output = output.with_suffix(".m")
         output.parent.mkdir(exist_ok=True)
         shutil.copyfile(CAMERA / file, output)
     replace(app / "pubspec.yaml", "  flutter_webrtc: 1.8.0",

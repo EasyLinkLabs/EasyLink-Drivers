@@ -71,9 +71,14 @@ jobs:
           flutter build macos --config-only --release --no-pub
           cd macos
           pod install
-          sdk="$(find "$PWD/Pods" -type d -path '*/WebRTC.xcframework/macos-arm64_x86_64' -print -quit)"
+          sdk="$(find "$PWD/Pods" -type d -path '*/WebRTC.xcframework/macos-arm64_x86_64' -print | head -1)"
           test -d "$sdk/WebRTC.framework"
           src="$PWD/../packages/easylink_camera/macos/Classes"
+          flutter_dir="$(dirname "$(find "$FLUTTER_ROOT/bin/cache/artifacts/engine" -type d -name FlutterMacOS.framework | head -1)")"
+          plugin="$HOME/.pub-cache/hosted/pub.dev/flutter_webrtc-1.8.0/macos/flutter_webrtc/Sources/flutter_webrtc/include"
+          xcrun clang -fsyntax-only -fmodules -fobjc-arc -F"$sdk" -F"$flutter_dir" \
+            -I"$plugin" -I"$plugin/flutter_webrtc" -I"$src" -x objective-c \
+            "$src/Host/Writer.m" "$src/ELRemoteRenderer.m" "$src/EasyLinkCameraPlugin.m"
           xcrun clang -fobjc-arc -O2 -I"$src" -F"$sdk" -framework Foundation \
             -framework WebRTC -framework CoreVideo -framework AVFoundation \
             -Wl,-rpath,"$sdk" "$src/ELRemoteRenderer.m" "$src/Convert.c" \
