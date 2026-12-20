@@ -171,21 +171,29 @@ async function run(kinds) {
       await sleep(700);
       report.resumedHz = checkTone(700).hz;
     }
-    // Remove each source independently, allowing queued packets to drain.
+    // Stop and negotiate each transceiver. RTP padding after replaceTrack(null)
+    // alone is legal, so assert remote track termination and absence of content.
     report.stopped = [];
     for (const kind of kinds) {
-      const sender = senders[kind];
-      const source = sender.track;
-      await sender.replaceTrack(null);
+      const remote = tracks.find(track => track.kind === kind);
+      const source = senders[kind].track;
       source.stop();
+      tx.getTransceivers().find(t => t.sender === senders[kind]).stop();
+      await tx.setLocalDescription();
+      await rx.setRemoteDescription(tx.localDescription);
+      await rx.setLocalDescription();
+      await tx.setRemoteDescription(rx.localDescription);
+      await until(() => remote.readyState === 'ended', 'remote ' + kind + ' did not end');
+      check(source.readyState === 'ended', 'source still active');
       await sleep(450);
-      const before = packetCounts(await rx.getStats());
-      pcm.length = 0;
+      pixels.length = pcm.length = 0;
       await sleep(650);
-      const after = packetCounts(await rx.getStats());
-      check(source.readyState === 'ended' && before[kind] > 0 && before[kind] === after[kind],
-        'RTP still active after stopping ' + kind);
-      if (kind === 'video' && audio) checkTone(650); // Audio survives video stop.
+      if (kind === 'video') {
+        check(!pixels.length, 'video frames after stopping');
+        if (audio) checkTone(650); // Audio survives video stop.
+      } else {
+        check(pcm.every(b => b.energy / b.frames < 0.0001), 'sound after stopping');
+      }
       report.stopped.push(kind);
     }
     if (videoFailure) throw videoFailure;
@@ -229,6 +237,9 @@ async function main() {
           })
         ]);
         console.log(JSON.stringify(result));
+      } catch (error) {
+        console.error(error.message);
+        process.exitCode = 1;
       } finally {
         clearTimeout(timeout);
         await page.close();
