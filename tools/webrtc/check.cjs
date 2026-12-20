@@ -38,7 +38,13 @@ async function run(kinds) {
       }
       draw();
       timer = setInterval(draw, 1000 / 30);
-      senders.video = tx.addTrack(source.captureStream(30).getVideoTracks()[0]);
+      const track = source.captureStream(30).getVideoTracks()[0];
+      track.contentHint = 'detail';
+      senders.video = tx.addTrack(track);
+      const params = senders.video.getParameters();
+      params.degradationPreference = 'maintain-resolution';
+      params.encodings[0].maxBitrate = 5000000;
+      await senders.video.setParameters(params);
     }
     if (kinds.includes('audio')) {
       audio = new AudioContext({sampleRate: 48000, sinkId: {type: 'none'}});
@@ -75,10 +81,10 @@ async function run(kinds) {
         const {value: frame, done} = await reader.read();
         if (done) return;
         try {
-          check(frame.displayWidth === 1280 && frame.displayHeight === 720, 'unexpected resolution');
-          context.drawImage(frame, 640, 360, 1, 1, 0, 0, 1, 1);
+          const {displayWidth: width, displayHeight: height} = frame;
+          context.drawImage(frame, width / 2, height / 2, 1, 1, 0, 0, 1, 1);
           const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-          pixels.push({r, g, b});
+          pixels.push({r, g, b, width, height});
         } finally {
           frame.close();
         }
@@ -115,6 +121,8 @@ async function run(kinds) {
     }
     function checkPattern() {
       if (videoFailure) throw videoFailure;
+      const smaller = pixels.find(f => f.width !== 1280 || f.height !== 720);
+      if (smaller) throw new Error('unexpected resolution ' + smaller.width + 'x' + smaller.height);
       check(pixels.some(({r,b}) => r > 180 && b < 70) &&
         pixels.some(({r,b}) => b > 180 && r < 70), 'missing red/blue pattern');
     }
@@ -123,6 +131,11 @@ async function run(kinds) {
         .map(s => [s.kind, s.packetsReceived]));
     }
 
+    if (reader) {
+      await until(() => videoFailure || pixels.some(f => f.width === 1280 && f.height === 720),
+        'no 720p frame after setup');
+      if (videoFailure) throw videoFailure;
+    }
     await sleep(900); // Allow jitter buffers and the audio graph to settle.
     pixels.length = pcm.length = 0;
     const start = performance.now();
