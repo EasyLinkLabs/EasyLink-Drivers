@@ -1,0 +1,30 @@
+name: Build Windows camera source
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/camera/**'
+      - '.github/workflows/windows-camera.yml'
+  pull_request:
+    paths:
+      - 'windows/camera/**'
+      - '.github/workflows/windows-camera.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  camera:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare pinned Windows-Camera and WIL sources
+        run: cmake -S windows/camera -B build-camera -G "Visual Studio 17 2022" -A x64
+      - name: Compile x64 COM source and control utility
+        run: cmake --build build-camera --config Release --parallel 2
+      - name: Check records, blackout and local IPC without installing or accessing a camera
+        run: ctest --test-dir build-camera -C Release --output-on-failure
