@@ -4,7 +4,10 @@
 CVPixelBufferRef ELNewImage(const uint8_t *bgra, size_t stride, size_t length) {
     if (bgra && !ELValidLayout(stride, length)) return NULL;
     const void *keys[] = {kCVPixelBufferIOSurfacePropertiesKey};
-    CFDictionaryRef empty = CFDictionaryCreate(NULL, NULL, NULL, 0, NULL, NULL);
+    // Core Video can populate a mutable copy before invoking IOSurfaceCreate.
+    // Even an empty dictionary must retain the keys and values it receives.
+    CFDictionaryRef empty = CFDictionaryCreate(NULL, NULL, NULL, 0,
+        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
     if (!empty) return NULL;
     const void *values[] = {empty};
     CFDictionaryRef attrs = CFDictionaryCreate(
