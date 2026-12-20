@@ -4,6 +4,19 @@ Windows 和 macOS 上的 EasyLink 虚拟摄像头、麦克风适配与验证工�
 
 **这里提供开发验证工具，尚未发布可供普通用户安装的虚拟摄像头或麦克风。** 只传文件无需这些组件，无需安装开发工具或修改安全设置。
 
+## 实验版的构成
+
+公开客户端目前提供应用内预览。要开发会议软件可选的系统设备，请在受控环境使用以下代码。安卓实验端与桌面端需各自确认对应的系统输出。手机只同意预览时，不得把音视频送给其他应用。
+
+| 平台 | 摄像头 | 麦克风 | WebRTC 接入 |
+| --- | --- | --- | --- |
+| Windows 11 x64 | [Media Foundation 媒体源与控制程序](windows/camera/) | [WaveRT 驱动与专用 WASAPI 写入端](windows/audio/) | [Windows 与安卓实验客户端](windows/bridge/) |
+| macOS 13+ | [Core Media I/O Camera Extension](macos/camera/) | [Core Audio HAL 插件](macos/audio/) | [视频与组合实验客户端](macos/bridge/) · [音频接入](macos/audio/rtc/) |
+
+目前各组件分开编译和测试。桌面端配对需要 EasyLink-Core 生成临时身份。接入测试区分轨道授权、数据写入和系统设备三个环节。仅生成客户端不会注册虚拟设备。
+
+**公开分发前仍要完成**两端签名、设备授权与进程隔离、首次安装和卸载、断开后清理，以及真实手机通话。尤其需要解决 Windows 专用播放端的非易连进程访问风险，并验证 Apple 沙盒内的签名与用户查询。请勿更改系统安全策略来运行开发版。
+
 ## 验证原始画面和音频
 
 [复现步骤与原生接口](docs/media.md) · [持续集成记录](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/workflows/media.yml) · [正式分发与签名清单](docs/distribution.md)
