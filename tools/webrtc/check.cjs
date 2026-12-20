@@ -16,14 +16,33 @@ async function run({kinds, meterSource}) {
     }
   }
 
-  const tx = new RTCPeerConnection({iceServers: []});
-  const rx = new RTCPeerConnection({iceServers: []});
+  const tx = new RTCPeerConnection({iceServers: [], bundlePolicy: 'max-bundle'});
+  const rx = new RTCPeerConnection({iceServers: [], bundlePolicy: 'max-bundle'});
   const senders = {};
   let timer, audio, reader, videoFailure, playout;
   const pixels = [];
   const pcm = [];
   const report = {tracks: kinds};
   try {
+    // In dual mode anchor BUNDLE on audio, the track that survives video stop.
+    if (kinds.includes('audio')) {
+      audio = new AudioContext({sampleRate: 48000, sinkId: {type: 'none'}});
+      await audio.resume();
+      const module = URL.createObjectURL(new Blob([meterSource], {type: 'text/javascript'}));
+      try {
+        await audio.audioWorklet.addModule(module);
+      } finally {
+        URL.revokeObjectURL(module);
+      }
+      const tone = audio.createOscillator();
+      tone.frequency.value = 440;
+      const volume = audio.createGain();
+      volume.gain.value = 0.25;
+      const target = audio.createMediaStreamDestination();
+      tone.connect(volume).connect(target);
+      tone.start();
+      senders.audio = tx.addTrack(target.stream.getAudioTracks()[0]);
+    }
     if (kinds.includes('video')) {
       const source = document.createElement('canvas');
       source.width = 1280;
@@ -46,24 +65,6 @@ async function run({kinds, meterSource}) {
       params.degradationPreference = 'maintain-resolution';
       params.encodings[0].maxBitrate = 5000000;
       await senders.video.setParameters(params);
-    }
-    if (kinds.includes('audio')) {
-      audio = new AudioContext({sampleRate: 48000, sinkId: {type: 'none'}});
-      await audio.resume();
-      const module = URL.createObjectURL(new Blob([meterSource], {type: 'text/javascript'}));
-      try {
-        await audio.audioWorklet.addModule(module);
-      } finally {
-        URL.revokeObjectURL(module);
-      }
-      const tone = audio.createOscillator();
-      tone.frequency.value = 440;
-      const volume = audio.createGain();
-      volume.gain.value = 0.25;
-      const target = audio.createMediaStreamDestination();
-      tone.connect(volume).connect(target);
-      tone.start();
-      senders.audio = tx.addTrack(target.stream.getAudioTracks()[0]);
     }
 
     // Wait for final SDP including local host candidates; never print SDP or addresses.
