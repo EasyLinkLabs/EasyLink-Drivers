@@ -59,7 +59,9 @@ class PcmBuffer {
     void expire(std::uint64_t now) {
         while (head_ < tail_) {
             auto& oldest = ring_[head_ % capacity];
-            if (now >= oldest.arrival && now - oldest.arrival < expiryNs)
+            // A callback can sample the clock and be preempted before
+            // taking the flag. A newer write must not look expired.
+            if (now < oldest.arrival || now - oldest.arrival < expiryNs)
                 break;
             oldest = {};
             ++head_;

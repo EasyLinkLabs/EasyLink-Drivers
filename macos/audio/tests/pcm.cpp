@@ -74,6 +74,22 @@ void expiryAndStop() {
     CHECK(silent(out));
 }
 
+void delayedCallback() {
+    PcmBuffer p;
+    Frame frame;
+    frame.fill(1024);
+    Cursor r;
+    Audio out{};
+    CHECK(p.submit(alice, frame.data(), frameBytes, 100));
+    // A reader that sampled the clock before the writer arrived must
+    // neither clear the packet nor release its owner's active lease.
+    p.render(bob.uid, r, out.data(), samples, 99);
+    CHECK(silent(out));
+    CHECK(!p.submit(bob, frame.data(), frameBytes, 99));
+    p.render(alice.uid, r, out.data(), samples, 101);
+    CHECK(out.front() == 1024 / 32768.0f);
+}
+
 void overflowAndVariableReads() {
     PcmBuffer p;
     Frame frame;
@@ -118,6 +134,7 @@ void concurrentStopAndHandover() {
 int main() {
     formatAndIsolation();
     expiryAndStop();
+    delayedCallback();
     overflowAndVariableReads();
     concurrentStopAndHandover();
     std::puts("PCM format, bounded buffering, expiry, user isolation and stop passed.");
