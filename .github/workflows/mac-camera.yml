@@ -1,0 +1,26 @@
+name: macOS camera compile check
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos/camera/**'
+      - '.github/workflows/mac-camera.yml'
+  pull_request:
+    paths:
+      - 'macos/camera/**'
+      - '.github/workflows/mac-camera.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile unsigned host and extension, test pixels without camera access
+        run: bash macos/camera/check.sh
