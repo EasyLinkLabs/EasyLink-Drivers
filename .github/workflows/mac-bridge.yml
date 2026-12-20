@@ -1,0 +1,70 @@
+name: macOS WebRTC camera bridge
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'macos/bridge/**'
+      - 'macos/camera/Host/Writer.*'
+      - 'macos/camera/Shared/**'
+      - 'windows/bridge/client.patch'
+      - '.github/workflows/mac-bridge.yml'
+  pull_request:
+    paths:
+      - 'macos/bridge/**'
+      - 'macos/camera/Host/Writer.*'
+      - 'macos/camera/Shared/**'
+      - 'windows/bridge/client.patch'
+      - '.github/workflows/mac-bridge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: drivers
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: EasyLinkLabs/EasyLink
+          ref: 87f4a930b41a4f222918d02fcd00a4e59ba60b03
+          path: client
+          persist-credentials: false
+      - name: Generate isolated app and validate rotation, layout and bounds
+        run: |
+          python3 drivers/macos/bridge/prepare.py client lab
+          src=lab/app/packages/easylink_camera/macos/Classes
+          clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            -I"$src" "$src/Convert.c" drivers/macos/bridge/tests/conversion.c -o "$RUNNER_TEMP/pixels"
+          "$RUNNER_TEMP/pixels"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Check consent, track lifecycle and preview
+        working-directory: lab/app
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub test/mac_camera_test.dart test/media_preview_test.dart -r expanded
+      - name: Link unsigned test client, without installation or distribution
+        working-directory: lab/app
+        run: |
+          flutter build macos --config-only --release --no-pub
+          cd macos
+          pod install
+          grep 'EasyLinkCameraPlugin.register' Flutter/GeneratedPluginRegistrant.swift
+          xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/derived" -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=YES -quiet build
+          binary="$RUNNER_TEMP/derived/Build/Products/Release/easylink.app/Contents/MacOS/easylink"
+          test -x "$binary"
+          otool -L "$binary" | grep easylink_camera
