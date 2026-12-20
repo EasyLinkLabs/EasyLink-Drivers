@@ -14,5 +14,10 @@ Pod::Spec.new do |s|
   s.dependency 'FlutterMacOS'
   s.dependency 'flutter_webrtc', '1.8.0'
   s.dependency 'WebRTC-SDK', '150.7871.09'
-  s.pod_target_xcconfig = { 'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17', 'DEFINES_MODULE' => 'YES' }
+  s.pod_target_xcconfig = {
+    'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
+    'DEFINES_MODULE' => 'YES',
+    # Flutter's podhelper provides the search path. Link explicitly for ObjC++.
+    'OTHER_LDFLAGS' => '$(inherited) -framework FlutterMacOS'
+  }
 end
