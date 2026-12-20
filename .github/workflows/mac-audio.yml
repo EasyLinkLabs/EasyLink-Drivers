@@ -44,7 +44,7 @@ jobs:
           plutil -lint "$contents/Info.plist"
           test "$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")" = EasyLinkMicrophone
           test -r "$contents/Resources/libASPL/LICENSE.apple2012"
-          lipo -verify_arch arm64 x86_64 "$binary"
-          lipo -verify_arch arm64 x86_64 libEasyLinkMicClient.a
+          lipo "$binary" -verify_arch arm64 x86_64
+          lipo libEasyLinkMicClient.a -verify_arch arm64 x86_64
           nm -gU "$binary" | grep ' _EasyLinkMicFactory$'
           ctest --output-on-failure
