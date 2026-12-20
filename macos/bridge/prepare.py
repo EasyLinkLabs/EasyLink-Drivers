@@ -27,6 +27,9 @@ def between(path, first, last):
 
 
 def prepare(source, destination, with_audio=False):
+    for checkout in (source, HERE.parents[1]):
+        if destination.resolve().is_relative_to(checkout.resolve()):
+            raise ValueError("Use a location outside both source checkouts")
     archive = subprocess.check_output(["git", "-C", str(source), "archive", PIN, "app"])
     destination.mkdir(parents=True, exist_ok=False)
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
@@ -62,6 +65,10 @@ def prepare(source, destination, with_audio=False):
         replace(app / "lib/media_session.dart",
                 "_allowMicrophone = audio && message['outputMicrophone'] == true;",
                 "_allowMicrophone = false;")
+    replace(app / "macos/Runner/Info.plist", "\t<key>NSLocalNetworkUsageDescription</key>",
+            "\t<key>NSCameraUsageDescription</key>\n"
+            "\t<string>用于连接 EasyLink Camera 虚拟设备，仅发送你确认共享的手机画面。</string>\n"
+            "\t<key>NSLocalNetworkUsageDescription</key>")
     package = app / "packages/easylink_camera"
     shutil.copytree(HERE / "plugin", package)
     shutil.copyfile(HERE.parents[1] / "LICENSE", package / "LICENSE")
@@ -75,6 +82,20 @@ def prepare(source, destination, with_audio=False):
     shutil.copyfile(HERE / "tests/camera_test.dart", app / "test/mac_camera_test.dart")
     if with_audio:
         runpy.run_path(str(HERE.parent / "audio/rtc/prepare.py"))["prepare"](app)
+    # Preserve every hosted dependency checksum. Only local packages are new.
+    packages = ["easylink_camera"]
+    if with_audio:
+        packages.append("easylink_mac_audio")
+        replace(app / "pubspec.lock", '  flutter: ">=3.41.0"', '  flutter: ">=3.41.9"')
+    entries = "".join(f'''  {name}:
+    dependency: "direct main"
+    description:
+      path: "packages/{name}"
+      relative: true
+    source: path
+    version: "0.1.0"
+''' for name in packages)
+    replace(app / "pubspec.lock", "  fake_async:", entries + "  fake_async:")
     print("Prepared", app)
 
 

@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'macos/bridge/**'
+      - 'macos/audio/**'
       - 'macos/camera/Host/Writer.*'
       - 'macos/camera/Shared/**'
       - 'windows/bridge/client.patch'
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - 'macos/bridge/**'
+      - 'macos/audio/**'
       - 'macos/camera/Host/Writer.*'
       - 'macos/camera/Shared/**'
       - 'windows/bridge/client.patch'
@@ -23,7 +25,7 @@ permissions:
 jobs:
   check:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,9 +37,17 @@ jobs:
           ref: 87f4a930b41a4f222918d02fcd00a4e59ba60b03
           path: client
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: EasyLinkLabs/EasyLink-Core
+          ref: aeaa30842f97706dac5579115399207baf0f0a26
+          path: core
+          persist-credentials: false
       - name: Generate isolated app and validate rotation, layout and bounds
         run: |
-          python3 drivers/macos/bridge/prepare.py client lab
+          python3 drivers/macos/bridge/prepare.py client video
+          python3 drivers/macos/bridge/prepare.py client lab --audio
+          cp drivers/macos/audio/rtc/tests/mac_audio_test.dart lab/app/test/
           src=lab/app/packages/easylink_camera/macos/Classes
           clang -std=c11 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
             -I"$src" "$src/Convert.c" drivers/macos/bridge/tests/conversion.c -o "$RUNNER_TEMP/pixels"
@@ -51,16 +61,31 @@ jobs:
         working-directory: lab/app
         run: |
           flutter config --no-enable-swift-package-manager
-          flutter pub get
+          (cd ../../video/app && flutter pub get --enforce-lockfile && flutter analyze --no-pub)
+          flutter pub get --enforce-lockfile
           flutter analyze --no-pub
-          flutter test --no-pub test/mac_camera_test.dart test/media_preview_test.dart -r expanded
-      - name: Link unsigned test client, without installation or distribution
+          flutter test --no-pub test/mac_camera_test.dart test/mac_audio_test.dart test/media_preview_test.dart -r expanded
+      - name: Exercise real WebRTC frame callbacks against an in-memory sink
         working-directory: lab/app
         run: |
           flutter build macos --config-only --release --no-pub
           cd macos
           pod install
+          sdk="$(find "$PWD/Pods" -type d -path '*/WebRTC.xcframework/macos-arm64_x86_64' -print -quit)"
+          test -d "$sdk/WebRTC.framework"
+          src="$PWD/../packages/easylink_camera/macos/Classes"
+          xcrun clang -fobjc-arc -O2 -I"$src" -F"$sdk" -framework Foundation \
+            -framework WebRTC -framework CoreVideo -framework AVFoundation \
+            -Wl,-rpath,"$sdk" "$src/ELRemoteRenderer.m" "$src/Convert.c" \
+            "$GITHUB_WORKSPACE/drivers/macos/bridge/tests/renderer.m" -o "$RUNNER_TEMP/frames"
+          "$RUNNER_TEMP/frames"
+      - name: Build local pairing identity and transfer library for the CI architecture
+        run: python3 drivers/macos/bridge/stage_core.py core lab/app
+      - name: Link unsigned camera and audio test client, without installation or distribution
+        working-directory: lab/app/macos
+        run: |
           grep 'EasyLinkCameraPlugin.register' Flutter/GeneratedPluginRegistrant.swift
+          grep 'EasyLinkMacAudioPlugin.register' Flutter/GeneratedPluginRegistrant.swift
           xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/derived" -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -68,3 +93,11 @@ jobs:
           binary="$RUNNER_TEMP/derived/Build/Products/Release/easylink.app/Contents/MacOS/easylink"
           test -x "$binary"
           otool -L "$binary" | grep easylink_camera
+          otool -L "$binary" | grep easylink_mac_audio
+          core="$(dirname "$binary")/../Frameworks/libeasylink_core.dylib"
+          test -s "$core"
+          xcrun lipo "$core" -verify_arch "$(uname -m)"
+          nm -gU "$core" > "$RUNNER_TEMP/core.symbols"
+          for name in el_start_v1 el_command el_poll el_free el_close; do
+            grep " _${name}$" "$RUNNER_TEMP/core.symbols"
+          done

@@ -17,6 +17,8 @@ static const uint64_t lease = 1500000000;
     ELWriter *_writer;
     uint8_t *_pixels;
     uint64_t _deadline;
+    uint64_t _lastDelivery;
+    int64_t _lastTimestamp;
 }
 
 - (instancetype)initWithApproval:(BOOL)approved {
@@ -24,7 +26,8 @@ static const uint64_t lease = 1500000000;
     _lock = [NSLock new];
     _pixels = malloc(ELRow * ELHeight);
     if (!_pixels || !(_writer = ELCameraOpen(true))) return nil;
-    _deadline = now() + lease;
+    _lastDelivery = now();
+    _deadline = _lastDelivery + lease;
     return self;
 }
 
@@ -38,7 +41,7 @@ static const uint64_t lease = 1500000000;
 - (BOOL)renew {
     [_lock lock];
     uint64_t time = now();
-    BOOL valid = _writer && time < _deadline;
+    BOOL valid = _writer && time < _deadline && time - _lastDelivery < 3000000000;
     if (valid) _deadline = time + lease;
     [_lock unlock];
     return valid;
@@ -50,14 +53,17 @@ static const uint64_t lease = 1500000000;
     if (!frame || ![_lock tryLock]) return;
     @autoreleasepool {
         uint64_t start = now();
-        if (_writer && start < _deadline) {
+        // Only a new RTC frame can acquire a fresh CMIO presentation time.
+        if (_writer && start < _deadline && frame.timeStampNs > _lastTimestamp) {
+            _lastTimestamp = frame.timeStampNs;
             id<RTCI420Buffer> src = [frame.buffer toI420];
             ELI420 input = {src.width, src.height, src.strideY, src.strideU, src.strideV,
                             src.dataY, src.dataU, src.dataV};
             if (ELConvert(input, (int)frame.rotation, _pixels, ELRow * ELHeight)) {
                 uint64_t end = now();
-                if (end < _deadline && end - start < 100000000)
-                    ELCameraPush(_writer, _pixels, ELRow, ELRow * ELHeight);
+                if (end < _deadline && end - start < 100000000 &&
+                    ELCameraPush(_writer, _pixels, ELRow, ELRow * ELHeight))
+                    _lastDelivery = end;
                 // Wipe staging memory immediately, including failed/dropped pushes.
                 memset_s(_pixels, ELRow * ELHeight, 0, ELRow * ELHeight);
             }

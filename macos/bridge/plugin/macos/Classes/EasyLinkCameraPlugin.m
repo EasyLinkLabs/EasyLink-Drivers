@@ -5,7 +5,8 @@
 
 // Never use trackForId or a global singleton. They can resolve local capture
 // and tracks from unrelated Flutter engines.
-static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
+static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
+                                  NSString **receiverID) {
     if (!pc || pc.connectionState != RTCPeerConnectionStateConnected) return nil;
     RTCVideoTrack *found = nil;
     for (RTCRtpReceiver *receiver in pc.receivers) {
@@ -14,6 +15,8 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
         if (found || ![track isKindOfClass:RTCVideoTrack.class] ||
             !track.isEnabled || track.readyState != RTCMediaStreamTrackStateLive)
             return nil;
+        if (!receiver.receiverId.length) return nil;
+        *receiverID = receiver.receiverId;
         found = (RTCVideoTrack *)track;
     }
     return found;
@@ -22,6 +25,7 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
 @implementation EasyLinkCameraPlugin {
     __weak NSObject<FlutterBinaryMessenger> *_messenger;
     NSString *_connection;
+    NSString *_receiver;
     RTCPeerConnection *_pc;
     RTCVideoTrack *_video;
     ELRemoteRenderer *_renderer;
@@ -48,6 +52,7 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
     _renderer = nil;
     _video = nil;
     _connection = nil;
+    _receiver = nil;
     _pc = nil;
 }
 
@@ -66,9 +71,10 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
 
 // Main thread only. A blocked main thread cannot extend the render lease.
 - (BOOL)valid {
+    NSString *receiver = nil;
     return _renderer && [self peer:_connection] == _pc &&
         _video.isEnabled && _video.readyState == RTCMediaStreamTrackStateLive &&
-        remoteVideo(_pc, _video.trackId) != nil;
+        remoteVideo(_pc, _video.trackId, &receiver) && [_receiver isEqualToString:receiver];
 }
 
 - (BOOL)command:(NSDictionary *)args {
@@ -84,12 +90,14 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
         if (_renderer || args[@"confirmed"] != (__bridge id)kCFBooleanTrue ||
             NSApp.isHidden) return NO;
         RTCPeerConnection *pc = [self peer:connection];
-        RTCVideoTrack *video = remoteVideo(pc, track);
+        NSString *receiver = nil;
+        RTCVideoTrack *video = remoteVideo(pc, track, &receiver);
         if (!video) return NO;
         ELRemoteRenderer *renderer = [[ELRemoteRenderer alloc] initWithApproval:YES];
         if (!renderer) return NO;
         _pc = pc;
         _connection = [connection copy];
+        _receiver = [receiver copy];
         _video = video;
         _renderer = renderer;
         [_video addRenderer:_renderer];
@@ -97,7 +105,10 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
         _watchdog = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES
             block:^(NSTimer *timer) {
                 EasyLinkCameraPlugin *strong = weakSelf;
-                if (![strong valid] || ![strong->_renderer isCurrent]) [strong stop];
+                if (!strong || ![strong valid] || ![strong->_renderer isCurrent]) {
+                    [timer invalidate];
+                    [strong stop];
+                }
             }];
         return YES;
     }
@@ -120,6 +131,10 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier) {
         result(FlutterMethodNotImplemented);
         return;
     }
-    result(@([self command:call.arguments]));
+    if (@available(macOS 13.0, *)) {
+        result(@([self command:call.arguments]));
+    } else {
+        result(@NO);
+    }
 }
 @end
