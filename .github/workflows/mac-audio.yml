@@ -1,0 +1,50 @@
+name: Mac virtual microphone
+on:
+  pull_request:
+    paths: ['macos/audio/**', '.github/workflows/mac-audio.yml']
+  push:
+    branches: [main]
+    paths: ['macos/audio/**', '.github/workflows/mac-audio.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  buffer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check bounded PCM and client isolation with sanitizers
+        run: |
+          cmake -S macos/audio -B build/audio -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake --build build/audio
+          ctest --test-dir build/audio --output-on-failure
+  audio-server-plugin:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the universal HAL bundle and client API
+        run: |
+          cmake -S macos/audio -B build/audio -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+          cmake --build build/audio --parallel 3
+      - name: Validate factory and run synthetic input without installing
+        run: |
+          cd build/audio
+          contents=EasyLinkMicrophone.driver/Contents
+          binary="$contents/MacOS/EasyLinkMicrophone"
+          plutil -lint "$contents/Info.plist"
+          test "$(plutil -extract CFBundleExecutable raw "$contents/Info.plist")" = EasyLinkMicrophone
+          test -r "$contents/Resources/libASPL/LICENSE.apple2012"
+          lipo -verify_arch arm64 x86_64 "$binary"
+          lipo -verify_arch arm64 x86_64 libEasyLinkMicClient.a
+          nm -gU "$binary" | grep ' _EasyLinkMicFactory$'
+          ctest --output-on-failure

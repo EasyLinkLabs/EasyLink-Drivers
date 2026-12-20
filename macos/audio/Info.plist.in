@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Adapted from libASPL examples/SinewaveDevice, MIT. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>EasyLinkMicrophone</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.easylinklabs.easylink.microphone.driver</string>
+    <key>CFBundleName</key>
+    <string>EasyLink Microphone</string>
+    <key>CFBundlePackageType</key>
+    <string>BNDL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${PROJECT_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${PROJECT_VERSION}</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleSupportedPlatforms</key>
+    <array><string>MacOSX</string></array>
+    <key>CFPlugInFactories</key>
+    <dict>
+        <key>1857D480-076B-49D8-8A17-6E24BD4B78E4</key>
+        <string>EasyLinkMicFactory</string>
+    </dict>
+    <key>CFPlugInTypes</key>
+    <dict>
+        <key>443ABAB8-E7B3-491A-B985-BEB9187030DB</key>
+        <array><string>1857D480-076B-49D8-8A17-6E24BD4B78E4</string></array>
+    </dict>
+    <key>AudioServerPlugIn_MachServices</key>
+    <array/>
+    <key>sandboxSafe</key>
+    <true/>
+</dict>
+</plist>
