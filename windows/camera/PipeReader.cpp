@@ -48,7 +48,12 @@ bool PipeReader::Connect() noexcept {
     const auto now = GetTickCount64();
     if (!expectedOwner_ || now < retry_) return false;
     retry_ = now + 200;
-    HANDLE candidate = CreateFileW(kPipeName, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+#ifdef EL_CAMERA_TEST_PIPE
+    constexpr auto name = kTestPipe;
+#else
+    constexpr auto name = kPipeName;
+#endif
+    HANDLE candidate = CreateFileW(name, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr);
     if (candidate == INVALID_HANDLE_VALUE) return false;
 

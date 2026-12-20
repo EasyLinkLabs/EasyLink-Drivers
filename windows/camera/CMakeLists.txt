@@ -37,6 +37,7 @@ target_link_libraries(EasyLinkCameraSource PRIVATE mf mfplat mfuuid mfsensorgrou
 add_executable(EasyLinkCameraControl CameraControl.cpp)
 target_link_libraries(EasyLinkCameraControl PRIVATE mfplat mfsensorgroup ole32 advapi32)
 add_executable(CameraPipeTest pipe_test.cpp PipeReader.cpp)
+target_compile_definitions(CameraPipeTest PRIVATE EL_CAMERA_TEST_PIPE)
 target_link_libraries(CameraPipeTest PRIVATE advapi32)
 add_test(NAME pipe COMMAND CameraPipeTest)
 set_tests_properties(pipe PROPERTIES TIMEOUT 15)

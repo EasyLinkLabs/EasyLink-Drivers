@@ -3,6 +3,9 @@
 #include "FrameCache.h"
 
 namespace easylink::camera {
+#ifdef EL_CAMERA_TEST_PIPE
+inline constexpr wchar_t kTestPipe[] = LR"(\\.\pipe\EasyLinkCamera-UnitTest-v1)";
+#endif
 // Serialized by the stream's lock. At most one overlapped read is outstanding.
 // No worker threads or pointers to the host application's address space.
 class PipeReader {
