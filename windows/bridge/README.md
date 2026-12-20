@@ -12,21 +12,26 @@
 
 ## 一次准备两端源码
 
-在本仓库根目录运行。需要 Python 3.12+、Git、Flutter 3.41.9。Windows 构建需要 Visual Studio 2022 的 C++ 桌面开发组件，Android 构建需要 Android SDK 和 JDK 17。请选择**全新的短路径目录**。
+在本仓库根目录运行。需要 Python 3.12+、Git、Flutter 3.41.9。Windows 构建需要 Git for Windows、Rust MSVC 工具链和 Visual Studio 2022 的 C++ 桌面开发组件，Android 构建需要 Android SDK 和 JDK 17。请选择**全新的短路径目录**。
 
 ```powershell
-python windows/bridge/prepare.py --client lab
+python windows/bridge/prepare.py --client --core lab
+& "$env:ProgramFiles\Git\bin\bash.exe" lab/EasyLink-Core/prepare.sh
+python lab/EasyLink/tool/build_core.py windows --release
 cd lab/EasyLink/app
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub lib/media.dart lib/media_rtc.dart lib/media_session.dart test/output_test.dart
 flutter test --no-pub test/media_preview_test.dart test/output_test.dart
 flutter build windows --release --no-pub
+$core = (Resolve-Path 'build/windows/x64/runner/Release/easylink_core.dll').Path
+flutter test --no-pub "--dart-define=EASYLINK_TEST_CORE=$core" test/media_signal_test.dart
 flutter build apk --debug --no-pub --target-platform android-arm64
 ```
 
 - Windows 可执行文件位于 `build/windows/x64/runner/Release/easylink_bridge.exe`，需保留同目录的 DLL 和 data。安卓调试包位于 `build/app/outputs/flutter-apk/app-debug.apk`，应用标识为 `io.easylinklabs.easylink.bridge`，便于与普通版并存。
-- 这些命令只准备音视频实验，无需 EasyLink-Core。未打包 Core 时，文件收发会显示组件未加载。脚本不会修改原客户端 checkout 或 pub 缓存。
-- 脚本固定 [EasyLink 87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03)、[flutter_webrtc 1.8.0](https://pub.dev/packages/flutter_webrtc/versions/1.8.0) 与 Windows x64 libwebrtc m150.7871.10。下载后校验 SHA-256，客户端差异见 [client.patch](client.patch)。不带 `--client` 时仅生成独立插件副本。第三方许可保留在下载的项目中。
+- **Windows 配对必须带 EasyLink-Core**。它为每次配对生成临时 TLS 身份。构建脚本将 DLL 放入 `app/windows/native/release`，CMake 再将其复制到 Release 目录。配对测试需要局域网 IPv4 接口，使用最终打包的 DLL 检验一次性邀请和双向消息。脚本不会修改原客户端 checkout 或 pub 缓存。
+- 安卓只接收邀请，单独构建伴侣时可用 `python windows/bridge/prepare.py --client lab` 并跳过桌面及 Core 步骤。此时安卓可以配对和共享，但文件收发会显示组件未加载。若需安卓文件收发，也要用 `--core` 准备源代码并运行上述 `prepare.sh`，安装 NDK、cargo-ndk 4.1.2 和 Rust 目标 `aarch64-linux-android`、`x86_64-linux-android`，在仓库根目录运行 `python lab/EasyLink/tool/build_core.py android` 后再打调试包。
+- 脚本固定 [EasyLink 87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03)、[EasyLink-Core aeaa308](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)、[flutter_webrtc 1.8.0](https://pub.dev/packages/flutter_webrtc/versions/1.8.0) 与 Windows x64 libwebrtc m150.7871.10。下载后校验 SHA-256，客户端差异见 [client.patch](client.patch)。不带 `--client` 时仅生成独立插件副本。第三方许可保留在下载的项目中。
 - 生成的桌面插件仅适用于 Windows x64。若要适配其他平台，还需要该平台的接收轨道、默认静音和设备实现。
 
 ## 数据与授权边界

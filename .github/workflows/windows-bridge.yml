@@ -28,7 +28,7 @@ jobs:
         run: ctest --test-dir output-test -C Release -V
   plugin:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,8 +38,16 @@ jobs:
           channel: stable
           flutter-version: '3.41.9'
           cache: true
-      - name: Prepare isolated EasyLink and WebRTC sources
-        run: python windows/bridge/prepare.py --client lab
+      - name: Prepare isolated EasyLink, Core and WebRTC sources
+        run: python windows/bridge/prepare.py --client --core lab
+      - name: Prepare pinned LocalSend Rust sources
+        shell: bash
+        run: sh lab/EasyLink-Core/prepare.sh
+      - name: Build Core for temporary pairing identities
+        run: |
+          python lab/EasyLink/tool/build_core.py windows --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path 'lab/EasyLink/app/windows/native/release/easylink_core.dll')) { throw 'Missing staged Core' }
       - name: Check local plugin and two independent grants
         working-directory: lab/EasyLink/app
         run: |
@@ -53,9 +61,14 @@ jobs:
         run: |
           flutter build windows --release --no-pub
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($name in 'easylink_bridge.exe','libwebrtc.dll','flutter_webrtc_plugin.dll','data/app.so') {
+          foreach ($name in 'easylink_bridge.exe','easylink_core.dll','libwebrtc.dll','flutter_webrtc_plugin.dll','data/app.so') {
             if (!(Test-Path "build/windows/x64/runner/Release/$name")) { throw "Missing $name" }
           }
+      - name: Exercise pinned TLS pairing using the packaged DLL
+        working-directory: lab/EasyLink/app
+        run: |
+          $core = (Resolve-Path 'build/windows/x64/runner/Release/easylink_core.dll').Path
+          flutter test --no-pub "--dart-define=EASYLINK_TEST_CORE=$core" test/media_signal_test.dart
   android:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

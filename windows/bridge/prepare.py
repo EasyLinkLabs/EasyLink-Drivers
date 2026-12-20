@@ -18,6 +18,11 @@ CLIENT_ARCHIVE = f"https://codeload.github.com/EasyLinkLabs/EasyLink/tar.gz/{CLI
 CLIENT_SHA256 = "bb0eb143a5f19c340fb7fcffbfad6d1ee2e7f58fb5568208403e9df610e8b09b"
 
 
+CORE_REV = "aeaa30842f97706dac5579115399207baf0f0a26"
+CORE_ARCHIVE = f"https://codeload.github.com/EasyLinkLabs/EasyLink-Core/tar.gz/{CORE_REV}"
+CORE_SHA256 = "84f5068eb8901c7af22c8789885e6349c06f9fae85384214f04737067cb2e047"
+
+
 def replace(file, before, after):
     text = file.read_text(encoding="utf-8")
     if text.count(before) != 1:
@@ -132,5 +137,15 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--client", action="store_true",
                         help="Include the paired EasyLink Android and Windows experiment")
+    parser.add_argument("--core", action="store_true",
+                        help="Stage pinned EasyLink-Core sources for native builds")
     args = parser.parse_args()
+    if args.core and not args.client:
+        parser.error("--core needs --client")
     (prepare_client if args.client else prepare)(args.destination.resolve())
+    if args.core:
+        root = args.destination.resolve()
+        extract(root / "core-source", CORE_ARCHIVE, CORE_SHA256)
+        (root / "core-source" / f"EasyLink-Core-{CORE_REV}").rename(root / "EasyLink-Core")
+        (root / "core-source").rmdir()
+        print("Prepare LocalSend and build EasyLink-Core before compiling the Windows app.")
