@@ -16,8 +16,8 @@ async function run({kinds, meterSource}) {
     }
   }
 
-  const tx = new RTCPeerConnection({iceServers: [], bundlePolicy: 'max-bundle'});
-  const rx = new RTCPeerConnection({iceServers: [], bundlePolicy: 'max-bundle'});
+  const tx = new RTCPeerConnection({iceServers: []});
+  const rx = new RTCPeerConnection({iceServers: []});
   const senders = {};
   let timer, audio, reader, videoFailure, playout;
   const pixels = [];
