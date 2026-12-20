@@ -1,0 +1,26 @@
+name: Verify media probes
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/webrtc/**'
+      - '.github/workflows/media.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.62.1
+          npx --no-install playwright install chromium --only-shell
+      - name: Verify synthetic WebRTC video and PCM without capture devices
+        run: node tools/webrtc/check.cjs
