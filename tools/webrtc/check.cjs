@@ -19,7 +19,7 @@ async function run({kinds, meterSource}) {
   const tx = new RTCPeerConnection({iceServers: []});
   const rx = new RTCPeerConnection({iceServers: []});
   const senders = {};
-  let timer, audio, reader, videoFailure;
+  let timer, audio, reader, videoFailure, playout;
   const pixels = [];
   const pcm = [];
   const report = {tracks: kinds};
@@ -100,9 +100,15 @@ async function run({kinds, meterSource}) {
       if (track.kind === 'video') {
         readFrames(track).catch(error => { videoFailure = error; });
       } else {
+        // Chromium starts WebRTC's remote audio playout when a media element
+        // consumes the track. Keep the element muted; only the worklet reads PCM.
+        playout = document.createElement('audio');
+        playout.muted = true;
+        playout.srcObject = new MediaStream([track]);
+        await playout.play();
         const meter = new AudioWorkletNode(audio, 'pcm-meter');
         meter.port.onmessage = ({data}) => pcm.push(data);
-        audio.createMediaStreamSource(new MediaStream([track])).connect(meter);
+        audio.createMediaStreamSource(playout.srcObject).connect(meter);
         meter.connect(audio.destination);
       }
     }
@@ -206,6 +212,7 @@ async function run({kinds, meterSource}) {
     return report;
   } finally {
     clearInterval(timer);
+    if (playout) playout.srcObject = null;
     for (const sender of tx.getSenders()) sender.track?.stop();
     await reader?.cancel();
     tx.close();
