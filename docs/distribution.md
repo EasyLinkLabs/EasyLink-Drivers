@@ -1,0 +1,29 @@
+# 虚拟设备正式分发前的检查项
+
+当前仓库只有开发验证工具。以下是公开分发前的依赖和预算项，没有购买证书、提交认证或发布驱动。文件互传无需这些组件。
+
+## Windows
+
+| 组件 | 工程与签名 | 还需要确认 |
+| --- | --- | --- |
+| EasyLink Camera | Windows 11 Build 22000 起，使用 [MFCreateVirtualCamera](https://learn.microsoft.com/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera) 和自定义媒体源 CLSID。优先测试当前用户模式，所有用户模式需要管理员权限。按用户态组件评估 DLL、宿主、安装程序的 Authenticode 签名与时间戳。 | 核实媒体源注册、相机隐私设置、系统服务访问权限及卸载清理。Windows Server 构建机的 SDK 回调测试无法证明 Windows 11 能列出摄像头。 |
+| EasyLink Microphone | [SysVAD 示例](https://github.com/microsoft/Windows-driver-samples/tree/main/audio/sysvad) 涉及内核音频驱动。需重做设备标识、INF、缓冲及电源管理，按 [内核签名策略](https://learn.microsoft.com/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-) 申请 Microsoft 签名。 | 确认组织能注册[硬件开发者计划](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-program-register)，提交时有有效的[关联 EV 证书](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-reqs)。生产方案按目标 Windows 版本评估 HLK 测试和 WHCP 认证。[Attestation 签名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)不能用于面向零售用户的 Windows Update 分发。 |
+
+**成本待报价。** 分项询价代码签名证书、硬件令牌或托管密钥、续期、测试机及 HLK 兼容性测试。微软文档列出条件和证书机构，没有统一采购价。现有测试 EXE 的发布不代表驱动已获签名。
+
+## macOS
+
+| 组件 | 工程与签名 | 还需要确认 |
+| --- | --- | --- |
+| EasyLink Camera | [Core Media I/O Camera Extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o) 从 macOS 12.3 提供，本项目先验收 13 及以上。宿主捆绑扩展、配置 System Extension 权限，宿主与扩展共享 App Group。 | 验证团队签名、描述文件、用户批准、撤销授权及升级卸载。独立进程需要限制 IPC 访问，客户端退出后清除旧帧。 |
+| EasyLink Microphone | 评估 [Core Audio HAL 插件](https://developer.apple.com/documentation/coreaudio/creating-an-audio-server-driver-plug-in)。Apple 样例将组件安装至 `/Library/Audio/Plug-Ins/HAL` 并重启。 | 评估管理员授权、安装包签名、音频服务实时线程安全、格式协商及重启恢复。不能假定样例的安装方式或音频格式符合产品要求。 |
+
+站外分发按 [Apple 公证要求](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)准备 Developer ID 签名，应用和命令行工具启用 Hardened Runtime，检查嵌套组件、安装包签名及时间戳，以 `notarytool` 提交并装订票据。验收 Gatekeeper 在干净系统和离线环境的行为。
+
+**成本。** [Apple Developer Program](https://developer.apple.com/support/enrollment/) 标准年费 99 美元，地区和本币价格以注册页为准。另计 Mac 测试机、开发及签名维护成本。组织注册、证书和权限状态均待核实。
+
+## 发布门槛
+
+- 确认软件、示例和二进制依赖的授权及再分发条款。密钥只在受控签名环境使用，公开 PR 无权访问。
+- 在启用系统默认安全防护的干净电脑上完成安装、升级、撤销、卸载和重装，复查设备枚举。不得要求用户关闭驱动签名检查、系统完整性保护或 Gatekeeper。
+- 在目标会议应用逐路选择设备并让通话对端确认音画。断开手机、撤销权限和应用崩溃时应立即停止输出旧内容。未通过的组件不随正式版本发布。

@@ -2,7 +2,15 @@
 
 Windows 和 macOS 上的 EasyLink 虚拟摄像头、麦克风适配与验证工具。
 
-**当前仅提供只读检测脚本，尚无驱动或安装包。** 如果只用 EasyLink 传文件，无需运行这些脚本。普通用户也无需安装开发工具或修改安全设置。
+**这里提供开发验证工具，尚未发布可供普通用户安装的虚拟摄像头或麦克风。** 只传文件无需这些组件，无需安装开发工具或修改安全设置。
+
+## 验证原始画面和音频
+
+[复现步骤与原生接口](docs/media.md) · [持续集成记录](https://github.com/EasyLinkLabs/EasyLink-Drivers/actions/workflows/media.yml) · [正式分发与签名清单](docs/distribution.md)
+
+- Chromium 通过同机两个 WebRTC 端点传递合成画面和音调，检查解码像素、PCM、单独发送、静音、恢复及停用。
+- Windows x64 用 Flutter 插件相同版本的 libwebrtc DLL，向自定义轨道注入 I420 与 PCM，校验 C++ 回调数据和独立移除。
+- 这些检查不调用手机摄像头或麦克风。Android 到电脑的授权连接、系统虚拟设备和会议应用仍需另行验收。
 
 ## 检查系统能否列出设备
 
