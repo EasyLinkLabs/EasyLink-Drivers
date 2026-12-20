@@ -1,0 +1,71 @@
+name: Mac remote WebRTC microphone
+on:
+  pull_request:
+    paths: ['macos/audio/**', 'windows/bridge/client.patch', '.github/workflows/mac-audio-rtc.yml']
+  push:
+    branches: [main]
+    paths: ['macos/audio/**', 'windows/bridge/client.patch', '.github/workflows/mac-audio-rtc.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  remote-audio:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: EasyLinkLabs/EasyLink
+          ref: 87f4a930b41a4f222918d02fcd00a4e59ba60b03
+          path: build/EasyLink
+          persist-credentials: false
+      - name: Prepare an isolated macOS plugin and verify WebRTC-SDK 150.7871.09
+        run: |
+          python3 macos/audio/rtc/prepare.py build/EasyLink/app
+          cp macos/audio/rtc/tests/mac_audio_test.dart build/EasyLink/app/test/
+          cd build
+          curl --fail --location --silent --show-error --retry 3 -o sdk.zip \
+            https://github.com/webrtc-sdk/Specs/releases/download/150.7871.09/WebRTC.xcframework.zip
+          echo 'c8645d0253ead3728646d9df76b733e4ace847ae91148484765aeeb40db52039  sdk.zip' | shasum -a 256 -c -
+          unzip -q sdk.zip 'WebRTC.xcframework/macos-*/*'
+      - name: Exercise decoded audio callbacks without a device
+        run: |
+          SDK="$PWD/build/WebRTC.xcframework/macos-arm64_x86_64"
+          SRC="$PWD/build/EasyLink/app/packages/easylink_mac_audio/macos/Classes"
+          xcrun clang++ -std=c++17 -fobjc-arc -F"$SDK" -I"$SRC" \
+            -framework WebRTC -framework Foundation -framework AVFoundation \
+            -Wl,-rpath,"$SDK" "$SRC/ELMicRenderer.mm" macos/audio/rtc/tests/RendererTest.mm \
+            -o build/mic_test
+          build/mic_test
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.41.9
+          cache: true
+      - name: Validate explicit approval and stop in Flutter
+        working-directory: build/EasyLink/app
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter precache --macos
+          flutter pub get
+          flutter analyze --no-pub
+          flutter test --no-pub test/mac_audio_test.dart
+      - name: Compile and link the real plugin with FlutterMacOS and flutter_webrtc headers
+        run: |
+          SDK="$PWD/build/WebRTC.xcframework/macos-arm64_x86_64"
+          SRC="$PWD/build/EasyLink/app/packages/easylink_mac_audio/macos/Classes"
+          FLUTTER_DIR="$(dirname "$(find "$FLUTTER_ROOT/bin/cache/artifacts/engine" -type d -name FlutterMacOS.framework | head -1)")"
+          PLUGIN="$HOME/.pub-cache/hosted/pub.dev/flutter_webrtc-1.8.0/macos/flutter_webrtc/Sources/flutter_webrtc/include"
+          test -d "$FLUTTER_DIR/FlutterMacOS.framework"
+          test -f "$PLUGIN/flutter_webrtc/FlutterWebRTCPlugin.h"
+          xcrun clang++ -bundle -std=c++17 -fobjc-arc -F"$SDK" -F"$FLUTTER_DIR" \
+            -I"$PLUGIN" -I"$PLUGIN/flutter_webrtc" -I"$SRC" -undefined dynamic_lookup \
+            -framework Foundation -framework CoreAudio -framework CoreFoundation \
+            -framework FlutterMacOS -framework WebRTC -framework AVFoundation \
+            "$SRC/EasyLinkMacAudioPlugin.mm" "$SRC/ELMicRenderer.mm" "$SRC/EasyLinkMic.cpp" \
+            -o build/mic_plugin.bundle
+          nm -gU build/mic_plugin.bundle | grep 'OBJC_CLASS_.*EasyLinkMacAudioPlugin'
