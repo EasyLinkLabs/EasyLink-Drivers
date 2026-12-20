@@ -4,7 +4,11 @@ on:
     branches: [main]
     paths:
       - 'macos/bridge/**'
-      - 'macos/audio/**'
+      - 'macos/audio/rtc/plugin/**'
+      - 'macos/audio/rtc/tests/mac_audio_test.dart'
+      - 'macos/audio/rtc/prepare.py'
+      - 'macos/audio/EasyLinkMic.*'
+      - 'macos/audio/*.hpp'
       - 'macos/camera/Host/Writer.*'
       - 'macos/camera/Shared/**'
       - 'windows/bridge/client.patch'
@@ -12,7 +16,11 @@ on:
   pull_request:
     paths:
       - 'macos/bridge/**'
-      - 'macos/audio/**'
+      - 'macos/audio/rtc/plugin/**'
+      - 'macos/audio/rtc/tests/mac_audio_test.dart'
+      - 'macos/audio/rtc/prepare.py'
+      - 'macos/audio/EasyLinkMic.*'
+      - 'macos/audio/*.hpp'
       - 'macos/camera/Host/Writer.*'
       - 'macos/camera/Shared/**'
       - 'windows/bridge/client.patch'
@@ -106,3 +114,5 @@ jobs:
           for name in el_start_v1 el_command el_poll el_free el_close; do
             grep " _${name}$" "$RUNNER_TEMP/core.symbols"
           done
+          cd ..
+          flutter test --no-pub "--dart-define=EASYLINK_TEST_CORE=$core" test/media_signal_test.dart -r expanded

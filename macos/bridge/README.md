@@ -33,7 +33,7 @@ xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release \
   ONLY_ACTIVE_ARCH=YES -quiet build
 ```
 
-电脑配对需要通过 EasyLink-Core 生成临时身份。`stage_core.py` 提取锁定源码，在临时目录按当前 Mac 架构构建，生成 `macos/native/release/libeasylink_core.dylib`。Xcode 将它嵌入 App 的 `Contents/Frameworks`，CI 核对架构和五个 Dart FFI 入口。授权消息和界面复用 [Windows 实验补丁](../../windows/bridge/client.patch) 的 Dart 部分。macOS 保留原有的默认禁用音轨和手动试听逻辑，使用官方 `flutter_webrtc 1.8.0` 与 `WebRTC-SDK 150.7871.09`。开发者切换回其他 Flutter 项目时请留意上面命令设置的 CocoaPods 选项。
+电脑配对需要通过 EasyLink-Core 生成临时身份。`stage_core.py` 提取锁定源码，在临时目录按当前 Mac 架构构建，生成 `macos/native/release/libeasylink_core.dylib`。Xcode 将它嵌入 App 的 `Contents/Frameworks`，CI 核对架构和五个 Dart FFI 入口，再用打包后的动态库测试单次 TLS 邀请、错误指纹拒绝和双向消息。授权消息和界面复用 [Windows 实验补丁](../../windows/bridge/client.patch) 的 Dart 部分。macOS 保留原有的默认禁用音轨和手动试听逻辑，使用官方 `flutter_webrtc 1.8.0` 与 `WebRTC-SDK 150.7871.09`。开发者切换回其他 Flutter 项目时请留意上面命令设置的 CocoaPods 选项。
 
 ## 数据路径与验收
 
