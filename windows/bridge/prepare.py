@@ -1,0 +1,100 @@
+"""Prepare a local, pinned Windows-only flutter_webrtc fork. Never edit the pub cache."""
+import argparse
+import hashlib
+import io
+from pathlib import Path
+import shutil
+import tarfile
+import urllib.request
+
+HERE = Path(__file__).resolve().parent
+ARCHIVE = "https://pub.dev/api/archives/flutter_webrtc-1.8.0.tar.gz"
+SHA256 = "3f5df50b5dffdd6c307068c5a3bb53700711a97ec1e2be3e4d941d640269d87f"
+
+def replace(file, before, after):
+    text = file.read_text(encoding="utf-8")
+    if text.count(before) != 1:
+        raise ValueError(f"Expected exactly one match in {file.name}")
+    file.write_text(text.replace(before, after), encoding="utf-8")
+
+def prepare(root):
+    if root.exists():
+        raise FileExistsError("Choose a fresh output directory")
+    with urllib.request.urlopen(ARCHIVE, timeout=90) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != SHA256:
+        raise ValueError("Unexpected flutter_webrtc archive")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+        tar.extractall(root, filter="data")
+
+    dest = root / "windows" / "easylink"
+    dest.mkdir()
+    for path in [HERE / name for name in (
+        "RemoteOutput.h", "RemoteOutput.cpp", "PipeWriter.h", "PipeWriter.cpp", "MediaBlocks.h",
+    )] + [HERE.parent / "camera" / "CameraPipe.h",
+          HERE.parent / "audio" / "AudioFeed.h", HERE.parent / "audio" / "AudioFeed.cpp"]:
+        shutil.copyfile(path, dest / path.name)
+    shutil.copyfile(HERE / "easylink_output.dart", root / "lib" / "easylink_output.dart")
+    shutil.copyfile(HERE.parents[1] / "LICENSE", dest / "LICENSE")
+    cpp = root / "common" / "cpp"
+    header = cpp / "include" / "flutter_webrtc.h"
+    impl = cpp / "src" / "flutter_webrtc.cc"
+    replace(header, '#include "flutter_common.h"',
+            '#include "flutter_common.h"\n#include "easylink/RemoteOutput.h"')
+    replace(header, "  void initLoggerCallback(",
+            "  easylink::RemoteOutput outputs_;\n  void initLoggerCallback(")
+    anchor = '  if (method_call.method_name().compare("createPeerConnection") == 0) {'
+    replace(impl, anchor, """  // EasyLink: the only entry point that can authorize remote output.
+  if (method_call.method_name() == "easylinkOutput" && method_call.arguments() &&
+      TypeIs<EncodableMap>(*method_call.arguments())) {
+    const auto args = GetValue<EncodableMap>(*method_call.arguments());
+    const auto id = findString(args, "connection");
+    const bool ok = outputs_.Command(PeerConnectionForId(id), id,
+        findString(args, "track"), findString(args, "kind"),
+        findString(args, "action"), findBoolean(args, "confirmed"));
+    result->Success(EncodableValue(ok));
+    return;
+  }
+""" + anchor)
+    for op in ("Close", "Dispose"):
+        line = f"    RTCPeerConnection{op}(pc, peerConnectionId, std::move(result));"
+        replace(impl, line, "    outputs_.Disconnect(peerConnectionId);\n" + line)
+    disable = "      track->set_enabled(GetValue<bool>(enable));"
+    replace(impl, disable,
+            "      if (!GetValue<bool>(enable)) outputs_.Disable(track_id);\n" + disable)
+    # Unified Plan can emit OnTrack without OnAddStream. In that case the
+    # Windows preview renderer needs to look up the track on this exact PC.
+    renderer = cpp / "src" / "flutter_video_renderer.cc"
+    replace(renderer, """    } else {
+      renderer->SetVideoTrack(nullptr);
+    }""", """    } else {
+      // EasyLink: use the remote receiver, not a local track with a matching ID.
+      scoped_refptr<RTCVideoTrack> video;
+      auto* pc = base_->PeerConnectionForId(owner_tag);
+      if (pc && !track_id.empty()) {
+        for (const auto& rx : pc->receivers().std_vector()) {
+          auto track = rx->track();
+          if (track && track->kind().std_string() == "video" &&
+              track->id().std_string() == track_id) {
+            video = static_cast<RTCVideoTrack*>(track.get());
+            break;
+          }
+        }
+      }
+      renderer->SetVideoTrack(video);
+    }""")
+    cmake = root / "windows" / "CMakeLists.txt"
+    replace(cmake, '  "application_loopback_capturer.cc"', '''  "easylink/RemoteOutput.cpp"
+  "easylink/PipeWriter.cpp"
+  "easylink/AudioFeed.cpp"
+  "application_loopback_capturer.cc"''')
+    replace(cmake, "  avrt.lib", "  advapi32.lib\n  propsys.lib\n  avrt.lib")
+    # Also pin the binary download if no preinstalled SDK was provided.
+    sdk = root / "third_party" / "CMakeLists.txt"
+    replace(sdk, "      STATUS download_status",
+            "      TLS_VERIFY ON\n      EXPECTED_HASH SHA256=07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120\n      STATUS download_status")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("destination", type=Path)
+    prepare(parser.parse_args().destination.resolve())

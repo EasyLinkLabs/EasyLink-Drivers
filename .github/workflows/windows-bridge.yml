@@ -1,0 +1,68 @@
+name: Windows remote track bridge
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/bridge/**'
+      - 'windows/camera/**'
+      - 'windows/audio/AudioFeed.*'
+      - '.github/workflows/windows-bridge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure pinned libwebrtc and Windows output adapters
+        run: cmake -S windows/bridge -B output-test -A x64
+      - name: Compile camera pipe and dedicated audio feeder
+        run: cmake --build output-test --config Release
+      - name: Check conversions, permissions, camera reader and disconnect
+        run: ctest --test-dir output-test -C Release -V
+  plugin:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Verify and adapt private plugin copy
+        run: python windows/bridge/prepare.py local_plugin
+      - name: Check Dart output control
+        working-directory: local_plugin
+        run: |
+          flutter pub get --no-example
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dart analyze lib/easylink_output.dart
+      - name: Compile a Windows host with the patched plugin
+        run: |
+          flutter create --platforms=windows --empty --no-pub bridge_host
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cd bridge_host
+          @'
+          name: bridge_host
+          environment:
+            sdk: ^3.11.5
+          dependencies:
+            flutter:
+              sdk: flutter
+            flutter_webrtc:
+              path: ../local_plugin
+          '@ | Set-Content -Path pubspec.yaml -Encoding utf8
+          flutter build windows --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'libwebrtc.dll','flutter_webrtc_plugin.dll') {
+            if (!(Test-Path "build/windows/x64/runner/Release/$name")) { throw "Missing $name" }
+          }
