@@ -2,15 +2,26 @@
 // Format at both pins: interleaved 48 kHz stereo signed PCM16. No allocation
 // or index assumptions about the size of a WaveRT notification.
 #pragma once
+// WDK provides these types and the memory routines through ntddk.h. Mixing
+// the kernel CRT and the user-mode CRT headers breaks checked MSVC builds.
+#if !defined(_KERNEL_MODE)
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#endif
 
 struct EasyLinkPcmQueue {
+#if defined(_KERNEL_MODE)
+    using SampleByte = UCHAR;
+    using ClockMs = ULONGLONG;
+#else
+    using SampleByte = uint8_t;
+    using ClockMs = uint64_t;
+#endif
     static constexpr size_t capacity = 480 * 4 * 4; // 40 ms
-    uint8_t data[capacity];
+    SampleByte data[capacity];
     size_t readPos, size;
-    uint64_t last;
+    ClockMs last;
 
     void clear() noexcept {
         memset(data, 0, sizeof(data));
@@ -18,7 +29,7 @@ struct EasyLinkPcmQueue {
         last = 0;
     }
 
-    void push(const uint8_t* source, size_t bytes, uint64_t ms) noexcept {
+    void push(const SampleByte* source, size_t bytes, ClockMs ms) noexcept {
         if (!bytes) return;
         if (ms - last > 60) clear();
         last = ms;
@@ -38,7 +49,7 @@ struct EasyLinkPcmQueue {
         }
     }
 
-    void pop(uint8_t* dest, size_t bytes, uint64_t ms) noexcept {
+    void pop(SampleByte* dest, size_t bytes, ClockMs ms) noexcept {
         if (size && ms - last > 60) clear();
         const size_t count = size < bytes ? size : bytes;
         const size_t first = count < capacity - readPos ? count : capacity - readPos;
