@@ -53,6 +53,18 @@ void Policy() {
   check({headset, input}, "incompatible");
   check({headset, wide, output}, "incompatible");
   check({headset, input, output}, "ready");
+  auto compact = wide;
+  compact.description = L"CABLE In 16ch";
+  check({headset, input, compact, output}, "ready");
+  check({headset, compact, output}, "incompatible");
+  roles[0] = compact.id;
+  check({headset, compact, output, input}, "default_output");
+  roles[0] = headset.id;
+  auto disguised = compact;
+  disguised.adapter = headset.adapter;
+  assert(!MonitorAllowed(disguised));
+  compact.description = L"CABLE In 16ch (other)";
+  check({headset, compact, output, input}, "incompatible");
   List routes{wide, output, headset, input};
   check(routes, "ready");
   for (size_t role = 0; role < roles.size(); ++role) {

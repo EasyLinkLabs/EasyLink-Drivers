@@ -41,8 +41,14 @@ inline constexpr auto kInput = L"CABLE Input";
 inline constexpr auto kOutput = L"CABLE Output";
 inline constexpr auto kWide = L"CABLE In 16 Ch";
 
+// Pack46 INF uses "16 Ch"; Windows may expose the same sibling as "16ch".
+// Neither spelling may be selected for playback or local monitoring.
+inline bool WidePort(const std::wstring& description) {
+  return Equal(description, kWide) || Equal(description, L"CABLE In 16ch");
+}
+
 inline bool CableName(const std::wstring& description) {
-  return Equal(description, kInput) || Equal(description, kOutput) || Equal(description, kWide);
+  return Equal(description, kInput) || Equal(description, kOutput) || WidePort(description);
 }
 
 // Never play the local monitor through either virtual route, including a
@@ -83,7 +89,7 @@ inline Selection Select(const std::vector<Endpoint>& endpoints, const Defaults& 
     if (!Equal(node, a.node)) return {"ambiguous"};
     if (e.id.empty()) return {"incompatible"};
 #ifndef EASYLINK_LAB_AUDIO
-    if (e.render && Equal(e.description, kWide)) continue;
+    if (e.render && WidePort(e.description)) continue;
     if (!Equal(e.description, e.render ? kInput : kOutput) || (e.render && !e.speaker))
       return {"incompatible"};
 #endif
