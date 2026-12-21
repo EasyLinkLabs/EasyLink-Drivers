@@ -1,5 +1,6 @@
 #import "EasyLinkCameraPlugin.h"
 #import "ELRemoteRenderer.h"
+#import "Host/Writer.h"
 #import <flutter_webrtc/FlutterWebRTCPlugin.h>
 #import <AppKit/AppKit.h>
 
@@ -30,6 +31,7 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
     RTCVideoTrack *_video;
     ELRemoteRenderer *_renderer;
     NSTimer *_watchdog;
+    NSString *_status;
 }
 
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
@@ -39,7 +41,10 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
         methodChannelWithName:@"EasyLink.VideoOutput" binaryMessenger:registrar.messenger];
     [registrar addMethodCallDelegate:plugin channel:channel];
     [registrar publish:plugin];
-    for (NSString *name in @[NSApplicationWillTerminateNotification, NSApplicationDidHideNotification])
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:plugin selector:@selector(cancel:)
+        name:NSWorkspaceWillSleepNotification object:nil];
+    for (NSString *name in @[NSApplicationWillTerminateNotification, NSApplicationDidHideNotification,
+                             NSWindowDidMiniaturizeNotification])
         [NSNotificationCenter.defaultCenter addObserver:plugin selector:@selector(cancel:)
                                                   name:name object:nil];
 }
@@ -85,8 +90,10 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
         [connection isEqualToString:@"local"] ||
         ![track isKindOfClass:NSString.class] || !track.length) return NO;
     id action = args[@"action"];
+    BOOL mirror = args[@"mirror"] == (__bridge id)kCFBooleanTrue;
     if ([action isEqual:@"start"]) {
         // StandardMessageCodec uses CFBoolean for Dart true. Reject 1 and strings.
+        _status = _renderer ? @"busy" : @"unavailable";
         if (_renderer || args[@"confirmed"] != (__bridge id)kCFBooleanTrue ||
             NSApp.isHidden) return NO;
         RTCPeerConnection *pc = [self peer:connection];
@@ -94,7 +101,11 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
         RTCVideoTrack *video = remoteVideo(pc, track, &receiver);
         if (!video) return NO;
         ELRemoteRenderer *renderer = [[ELRemoteRenderer alloc] initWithApproval:YES];
-        if (!renderer) return NO;
+        if (!renderer || ![renderer renewMirror:mirror]) {
+            _status = ELCameraAvailable() ? @"unavailable" : @"missing";
+            return NO;
+        }
+        _status = @"ready";
         _pc = pc;
         _connection = [connection copy];
         _receiver = [receiver copy];
@@ -107,6 +118,7 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
                 EasyLinkCameraPlugin *strong = weakSelf;
                 if (!strong || ![strong valid] || ![strong->_renderer isCurrent]) {
                     [timer invalidate];
+                    if (strong) strong->_status = @"unavailable";
                     [strong stop];
                 }
             }];
@@ -120,13 +132,22 @@ static RTCVideoTrack *remoteVideo(RTCPeerConnection *pc, NSString *identifier,
         return YES;
     }
     if ([action isEqual:@"renew"]) {
-        if ([self valid] && [_renderer renew]) return YES;
+        if ([self valid] && [_renderer renewMirror:mirror]) return YES;
+        _status = @"unavailable";
         [self stop];
     }
     return NO;
 }
 
 - (void)handleMethodCall:(FlutterMethodCall *)call result:(FlutterResult)result {
+    if ([call.method isEqualToString:@"easylinkVideoStatus"]) {
+        if (@available(macOS 13.0, *)) {
+            NSDictionary *args = [call.arguments isKindOfClass:NSDictionary.class] ? call.arguments : nil;
+            if (args[@"last"] == (__bridge id)kCFBooleanTrue) result(_status ?: @"unavailable");
+            else result(ELCameraAvailable() ? @"ready" : @"missing");
+        } else result(@"unsupported");
+        return;
+    }
     if (![call.method isEqualToString:@"easylinkOutput"]) {
         result(FlutterMethodNotImplemented);
         return;

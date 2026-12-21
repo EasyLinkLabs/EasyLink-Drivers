@@ -19,6 +19,7 @@ static const uint64_t lease = 1500000000;
     uint64_t _deadline;
     uint64_t _lastDelivery;
     int64_t _lastTimestamp;
+    BOOL _mirror;
 }
 
 - (instancetype)initWithApproval:(BOOL)approved {
@@ -38,11 +39,13 @@ static const uint64_t lease = 1500000000;
     return valid;
 }
 
-- (BOOL)renew {
+- (BOOL)renew { return [self renewMirror:NO]; }
+
+- (BOOL)renewMirror:(BOOL)mirror {
     [_lock lock];
     uint64_t time = now();
     BOOL valid = _writer && time < _deadline && time - _lastDelivery < 3000000000;
-    if (valid) _deadline = time + lease;
+    if (valid) { _deadline = time + lease; _mirror = mirror; }
     [_lock unlock];
     return valid;
 }
@@ -59,7 +62,7 @@ static const uint64_t lease = 1500000000;
             id<RTCI420Buffer> src = [frame.buffer toI420];
             ELI420 input = {src.width, src.height, src.strideY, src.strideU, src.strideV,
                             src.dataY, src.dataU, src.dataV};
-            if (ELConvert(input, (int)frame.rotation, _pixels, ELRow * ELHeight)) {
+            if (ELConvertMirrored(input, (int)frame.rotation, _mirror, _pixels, ELRow * ELHeight)) {
                 uint64_t end = now();
                 if (end < _deadline && end - start < 100000000 &&
                     ELCameraPush(_writer, _pixels, ELRow, ELRow * ELHeight))

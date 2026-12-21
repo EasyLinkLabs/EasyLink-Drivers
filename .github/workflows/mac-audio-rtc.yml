@@ -63,7 +63,7 @@ jobs:
           test -f "$PLUGIN/flutter_webrtc/FlutterWebRTCPlugin.h"
           xcrun clang++ -bundle -std=c++17 -fobjc-arc -F"$SDK" -F"$FLUTTER_DIR" \
             -I"$PLUGIN" -I"$PLUGIN/flutter_webrtc" -I"$SRC" -undefined dynamic_lookup \
-            -framework Foundation -framework CoreAudio -framework CoreFoundation \
+            -framework Foundation -framework CoreAudio -framework CoreFoundation -framework Security -framework AppKit \
             -framework FlutterMacOS -framework WebRTC -framework AVFoundation \
             "$SRC/EasyLinkMacAudioPlugin.mm" "$SRC/ELMicRenderer.mm" "$SRC/EasyLinkMic.cpp" \
             -o build/mic_plugin.bundle

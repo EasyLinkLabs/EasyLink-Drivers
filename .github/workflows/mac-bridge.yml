@@ -31,6 +31,51 @@ permissions:
   contents: read
 
 jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: drivers
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: EasyLinkLabs/EasyLink
+          ref: 51abf608a09a6fc135747f4636dcb323db4a313d
+          path: client
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - name: Stage the production adapters without lab UI or pub cache changes
+        working-directory: client
+        run: |
+          flutter config --no-enable-swift-package-manager
+          (cd app && flutter pub get --enforce-lockfile)
+          python3 ../drivers/macos/bridge/desktop.py .
+          python3 ../drivers/macos/bridge/desktop.py .
+          grep 'EasyLinkCameraPlugin.register' app/macos/Flutter/GeneratedPluginRegistrant.swift
+          grep 'EasyLinkMacAudioPlugin.register' app/macos/Flutter/GeneratedPluginRegistrant.swift
+          git diff --exit-code -- app/pubspec.yaml app/lib
+      - name: Build an ad-hoc signed Flutter release without activating system devices
+        working-directory: client/app
+        run: |
+          flutter build macos --release --no-pub
+          bundle="build/macos/Build/Products/Release/easylink.app"
+          codesign --verify --deep --strict "$bundle"
+          otool -L "$bundle/Contents/MacOS/easylink" > "$RUNNER_TEMP/libraries"
+          grep easylink_mac_audio "$RUNNER_TEMP/libraries"
+          grep easylink_camera "$RUNNER_TEMP/libraries"
+          grep 'WebRTC-SDK (150.7871.09)' macos/Podfile.lock
+      - name: Check clean restoration for other platform builds
+        working-directory: client
+        run: |
+          python3 ../drivers/macos/bridge/desktop.py . --clean
+          test ! -e app/pubspec_overrides.yaml
+          git diff --exit-code -- app/pubspec.yaml app/pubspec.lock app/macos/Flutter/GeneratedPluginRegistrant.swift
   check:
     runs-on: macos-15
     timeout-minutes: 30

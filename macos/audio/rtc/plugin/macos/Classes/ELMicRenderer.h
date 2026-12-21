@@ -6,6 +6,8 @@
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithDevice:(uint32_t)device;
 - (BOOL)renew;
+- (BOOL)renewMuted:(BOOL)muted;
+- (int32_t)failure;
 - (BOOL)valid;
 - (void)close;
 @end

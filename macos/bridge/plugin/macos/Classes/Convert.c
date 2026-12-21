@@ -5,8 +5,12 @@ static uint8_t clip(int value) {
 }
 
 // Inverse-map a centered, aspect-fitted 0/90/180/270 degree clockwise rotation.
-// Do not crop, mirror, sample outside odd planes, or reuse letterbox pixels.
+// Do not crop, sample outside odd planes, or reuse letterbox pixels.
 bool ELConvert(ELI420 src, int rotation, uint8_t *dst, size_t capacity) {
+    return ELConvertMirrored(src, rotation, false, dst, capacity);
+}
+
+bool ELConvertMirrored(ELI420 src, int rotation, bool mirror, uint8_t *dst, size_t capacity) {
     const int w = src.width, h = src.height;
     if (!src.y || !src.u || !src.v || !dst || capacity < ELRow * ELHeight ||
         w < 1 || w > 8192 || h < 1 || h > 8192 ||
@@ -26,7 +30,9 @@ bool ELConvert(ELI420 src, int rotation, uint8_t *dst, size_t capacity) {
     for (int i = 0; i < dw; ++i) columns[i] = (2 * i + 1) * rw / (2 * dw);
     for (int y = 0; y < ELHeight; ++y) {
         int ry = (2 * (y - top) + 1) * rh / (2 * dh);
-        for (int x = 0; x < ELWidth; ++x, dst += 4) {
+        for (int outX = 0; outX < ELWidth; ++outX, dst += 4) {
+            // Mirror the displayed frame, after rotation and fitting.
+            int x = mirror ? ELWidth - 1 - outX : outX;
             dst[3] = 255;
             if (x < left || x >= left + dw || y < top || y >= top + dh) {
                 dst[0] = dst[1] = dst[2] = 0;

@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.public_header_files = 'Classes/EasyLinkMacAudioPlugin.h'
   s.osx.deployment_target = '11.0'
   s.requires_arc = true
-  s.frameworks = 'AVFoundation', 'CoreAudio', 'CoreFoundation'
+  s.frameworks = 'AVFoundation', 'CoreAudio', 'CoreFoundation', 'Security', 'AppKit'
   s.dependency 'FlutterMacOS'
   s.dependency 'flutter_webrtc', '1.8.0'
   s.dependency 'WebRTC-SDK', '150.7871.09'

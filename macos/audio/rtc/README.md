@@ -1,13 +1,18 @@
-# Mac 远程麦克风接入实验
+# Mac 远程麦克风
 
-适用 macOS 13 及以上。目标客户端为 [EasyLink 87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03) 的隔离副本。只在副本中增加本地 Flutter 插件，不改正式客户端、pub 缓存、系统输出或默认设备。此目录不提供可安装的驱动和发行包。
+## v0.6 客户端
 
-## 使用边界
+按[桌面插件说明](../../bridge/README.md)准备 macOS 插件。麦克风与摄像头分开授权。用户可只开启麦克风，无需先在电脑上试听。临时签名可以验证构建，不能代替 [EasyLink Microphone HAL](../README.md) 所需的 Apple 团队签名。未安装或未通过签名校验时拒绝发送。
 
-1. 安卓端需要先在[实验客户端](../../../windows/bridge/)选择麦克风并单独允许电脑将声音提供给其他应用。原版手机只授权预览，不能启用系统输出。
-2. Mac 用户核对配对信息、接受预览后，戴好耳机并打开「在电脑上试听」。这一步会播放声音。原版客户端在试听关闭时禁用了整个远程音轨，本实验保持其默认静音策略。
-3. Mac 用户再手动开启「输出到 EasyLink Microphone」，会议软件手动选择 **EasyLink Microphone**。需要预先安装经过签名并与同一 Team ID 配置匹配的 [HAL 组件](../)。没有可用组件时无法输出。
-4. 手机静音或停止、关闭试听、离开预览、切换轨道、连接中断时停止输出。恢复时需重新手动开启。会议软件自身可能保留短暂的播放缓冲。
+- 使用 `EasyLink.AudioOutput` 通道。无参 `easylinkIsolatedAudio` 确认加载了在派发 WebRTC 轨道事件之前将声音增益设为零的专用版本。普通上游版本不会获得这项能力。
+- `easylinkMonitorAudio` 需要 `connection`、`track`、`enabled`。接收音轨先用 `enabled: false` 再次确认静音。仅在主动试听时启用本地播放并定期续期，试听与麦克风输出互斥。
+- `easylinkAudioStatus` 在后台查询固定设备、核对签名和设备所有者。传 `{last: true}` 查看最近一次输出状态。返回 `ready`、`missing`、`unsupported`、`busy` 或 `unavailable`。查询不会开启采集或播放流。
+- `easylinkOutput` 使用 `connection`、`track`、`kind: 'audio'`、`action`、`confirmed` 和 `muted`。首次 `start` 须明确传 `confirmed: true`，随后每 500 毫秒发 `renew`。手机静音变化时立即续期，清除待发样本和 HAL 缓冲，解除静音后只恢复当前授权的同一轨道。主动关闭时发 `stop`。返回 false、撤销、切断连接、隐藏或最小化应用后都需要重新授权。
+- 解码回调仅保留最近一个 10 毫秒音频块。采样格式和有效期由渲染器检查，换轨、关闭及过期不能重放缓存。CI 使用合成 PCM 和内存接收端检查转换、长时间静音、恢复、过期、写入失败与关闭。macOS 真实远端 PCM、本地扬声器静音、签名 HAL 和会议软件收音仍需在实机联合验证。
+
+## 旧版隔离实验
+
+保留以下固定版本用于历史 UI 和链接回归。该版本没有专用 WebRTC 隔离能力，无法开启新版系统麦克风。请使用上述 v0.6 路径进行真实输出测试。
 
 ## 无设备验证
 

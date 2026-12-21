@@ -73,12 +73,28 @@ int main() {
         [sink close];
         CHECK(writes == 2 && stops == 2);
 
+        sink = [[ELMicRenderer alloc] initWithDevice:21];
+        CHECK([sink renewMuted:YES]);
+        const int before = writes;
+        for (int i = 0; i < 4; ++i) {
+            [sink renderPCMBuffer:mono];
+            usleep(420'000);
+            CHECK([sink renewMuted:YES] && writes == before);
+        }
+        CHECK([sink renewMuted:NO]);
+        [sink renderPCMBuffer:mono];
+        waitForWrite();
+        CHECK(writes == before + 1);
+        [sink close];
+        [sink renderPCMBuffer:mono];
+        CHECK(![sink renewMuted:NO] && writes == before + 1);
+
         fail = true;
         sink = [[ELMicRenderer alloc] initWithDevice:21];
         [sink renderPCMBuffer:mono];
         waitForWrite();
         for (int i = 0; [sink valid] && i < 100; ++i) usleep(1'000);
-        CHECK(![sink renew] && writes == 3);
+        CHECK(![sink renew] && writes == 4 && [sink failure] == -1);
         [sink close];
         CHECK(stops >= 3);
         puts("Real RTCAudioRenderer, PCM conversion, explicit stop, lease and write failure passed.");

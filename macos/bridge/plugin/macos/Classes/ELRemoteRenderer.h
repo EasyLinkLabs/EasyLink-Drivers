@@ -5,5 +5,6 @@
 - (instancetype)initWithApproval:(BOOL)approved;
 - (BOOL)isCurrent;
 - (BOOL)renew;
+- (BOOL)renewMirror:(BOOL)mirror;
 - (void)invalidate;
 @end

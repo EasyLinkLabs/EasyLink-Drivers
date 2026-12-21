@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static uint8_t image[ELRow * ELHeight];
+static uint8_t image[ELRow * ELHeight], mirror[ELRow * ELHeight];
 static uint8_t blue(int x, int y) {
     assert(image[y * ELRow + x * 4 + 3] == 255);
     return image[y * ELRow + x * 4];
@@ -18,6 +18,11 @@ int main(void) {
     for (int rotation = 0; rotation < 360; rotation += 90) {
         memset(image, 255, sizeof image);
         assert(ELConvert(src, rotation, image, sizeof image));
+        assert(ELConvertMirrored(src, rotation, true, mirror, sizeof mirror));
+        for (int row = 0; row < ELHeight; ++row)
+            for (int col = 0; col < ELWidth; ++col)
+                assert(!memcmp(image + row * ELRow + col * 4,
+                               mirror + row * ELRow + (ELWidth - 1 - col) * 4, 4));
         assert(blue(0, 0) == 0 && blue(1279, 719) == 0);
         assert(blue(280, 0) == (rotation == 0 ? 255 : 0));
         assert(blue(999, 0) == (rotation == 90 ? 255 : 0));
@@ -34,5 +39,5 @@ int main(void) {
     assert(!ELConvert(src, 0, image, sizeof image));
     src.width = INT32_MAX;
     assert(!ELConvert(src, 0, image, sizeof image));
-    puts("PASS: I420 layout, color, letterbox, rotation and invalid inputs");
+    puts("PASS: I420 layout, color, letterbox, rotation, mirror and invalid inputs");
 }

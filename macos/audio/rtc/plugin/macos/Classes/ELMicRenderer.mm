@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <time.h>
+#include <thread>
 
 namespace {
 constexpr uint64_t lease = 1'500'000'000;
@@ -53,6 +54,9 @@ bool convert(AVAudioPCMBuffer* buffer, Frame& out) {
     std::atomic<uint64_t> _deadline;
     std::atomic<uint64_t> _lastGood;
     std::atomic_flag _busy;
+    std::atomic<uint64_t> _epoch; // odd means muted
+    std::atomic<int32_t> _failure;
+    uint64_t _frameEpoch;
     Frame _latest;
     uint64_t _arrival;
 }
@@ -63,6 +67,8 @@ bool convert(AVAudioPCMBuffer* buffer, Frame& out) {
     _deadline.store(now() + lease);
     _lastGood.store(now());
     _busy.clear();
+    _epoch.store(0);
+    _failure.store(0);
     _queue = dispatch_queue_create("io.easylinklabs.mic.sender", DISPATCH_QUEUE_SERIAL);
     _signal = dispatch_source_create(DISPATCH_SOURCE_TYPE_DATA_ADD, 0, 0, _queue);
     __weak ELMicRenderer* weakSelf = self;
@@ -73,20 +79,48 @@ bool convert(AVAudioPCMBuffer* buffer, Frame& out) {
 
 - (BOOL)valid {
     const auto time = now();
-    return time < _deadline.load() && time < _lastGood.load() + lease;
+    return time < _deadline.load() && ((_epoch.load() & 1) || time < _lastGood.load() + lease);
 }
 
-- (BOOL)renew {
+- (int32_t)failure { return _failure.load(); }
+
+// Serialized with drain. Never wait in a decoder callback.
+- (void)clearPending {
+    while (_busy.test_and_set(std::memory_order_acquire)) std::this_thread::yield();
+    _arrival = 0;
+    _latest.fill(0);
+    _busy.clear(std::memory_order_release);
+}
+
+- (BOOL)renew { return [self renewMuted:NO]; }
+
+- (BOOL)renewMuted:(BOOL)muted {
     auto previous = _deadline.load();
     if (![self valid]) return NO;
-    return _deadline.compare_exchange_strong(previous, now() + lease);
+    if (muted != ((_epoch.load() & 1) != 0)) {
+        if (!muted) _lastGood.store(now());
+        ++_epoch; // invalidate any conversion started before this transition
+        if (muted) {
+            dispatch_sync(_queue, ^{
+                [self clearPending];
+                const auto status = el_mic_stop(self->_device);
+                if (status) {
+                    self->_failure.store(status);
+                    self->_deadline.store(0);
+                }
+            });
+        }
+    }
+    return previous > now() && _deadline.compare_exchange_strong(previous, now() + lease);
 }
 
 - (void)renderPCMBuffer:(AVAudioPCMBuffer*)buffer {
+    const auto epoch = _epoch.load();
     Frame frame;
-    if (![self valid] || !convert(buffer, frame) ||
+    if ((epoch & 1) || ![self valid] || !convert(buffer, frame) ||
         _busy.test_and_set(std::memory_order_acquire)) return;
-    if (_deadline.load()) {
+    if (_deadline.load() && epoch == _epoch.load()) {
+        _frameEpoch = epoch;
         _latest = frame;
         _arrival = now();
     }
@@ -99,10 +133,15 @@ bool convert(AVAudioPCMBuffer* buffer, Frame& out) {
     if (_busy.test_and_set(std::memory_order_acquire)) return;
     const Frame frame = _latest;
     const auto arrival = _arrival;
+    const auto epoch = _frameEpoch;
+    _latest.fill(0);
     _arrival = 0;
     _busy.clear(std::memory_order_release);
-    if (![self valid] || !arrival || now() - arrival > maxAge) return;
-    if (el_mic_write(_device, frame.data(), frame.size()) != 0) {
+    if (![self valid] || epoch != _epoch.load() || (epoch & 1) ||
+        !arrival || now() - arrival > maxAge) return;
+    const auto status = el_mic_write(_device, frame.data(), frame.size());
+    if (status) {
+        _failure.store(status);
         _deadline.store(0);
         el_mic_stop(_device);
     } else {
@@ -117,6 +156,6 @@ bool convert(AVAudioPCMBuffer* buffer, Frame& out) {
     // A final synchronous barrier ensures that no pending write can overtake
     // stop. This method runs on the control thread, never the audio callback.
     const auto device = _device;
-    dispatch_sync(_queue, ^{ el_mic_stop(device); });
+    dispatch_sync(_queue, ^{ [self clearPending]; el_mic_stop(device); });
 }
 @end

@@ -4,8 +4,12 @@
 #include "Property.hpp"
 #include <Security/Security.h>
 #include <sys/stat.h>
+#include <cerrno>
+#include <cstring>
 
 namespace {
+constexpr const char path[] = "/Library/Audio/Plug-Ins/HAL/EasyLinkMicrophone.driver";
+
 template<class T>
 struct Ref {
     T value = nullptr;
@@ -15,10 +19,6 @@ struct Ref {
 // The driver checks the writer independently. Also reject a look-alike
 // device in the client before any consented PCM leaves this process.
 bool trustedInstallation() {
-    constexpr const char path[] = "/Library/Audio/Plug-Ins/HAL/EasyLinkMicrophone.driver";
-    struct stat st{};
-    if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
-        (st.st_mode & (S_IWGRP | S_IWOTH))) return false;
     Ref<SecCodeRef> running;
     Ref<SecStaticCodeRef> app, plugin;
     Ref<CFDictionaryRef> info;
@@ -89,7 +89,11 @@ int32_t el_mic_open(uint32_t* device) {
     if (!device)
         return kAudioHardwareIllegalOperationError;
     *device = kAudioObjectUnknown;
-    if (!trustedInstallation())
+    struct stat st{};
+    if (lstat(path, &st) != 0)
+        return errno == ENOENT ? kAudioHardwareBadDeviceError : kAudioHardwareIllegalOperationError;
+    if (!S_ISDIR(st.st_mode) || st.st_uid != 0 || (st.st_mode & (S_IWGRP | S_IWOTH)) ||
+        !trustedInstallation())
         return kAudioHardwareIllegalOperationError;
     const AudioObjectPropertyAddress query = {
         kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
