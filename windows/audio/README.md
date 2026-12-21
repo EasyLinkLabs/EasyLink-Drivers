@@ -20,7 +20,9 @@
 | `ready` | 端点身份及默认输出检查通过。独占和格式在用户开启时实际协商。 |
 | `unsupported` | 需要 Windows 11 x64。 |
 | `missing` | 没有活动的兼容设备，请检查驱动和设备启用状态。 |
-| `incompatible` | 驱动标识、版本、签名或成对端点不符，请核对标准版。 |
+| `driver_identity` / `driver_catalog` | 无法确认标准版身份或驱动签名目录。 |
+| `port_name` / `port_type` | 未知端口描述或播放端类型异常。16ch 和 16 Ch 均排除。 |
+| `pair_missing` / `incompatible` | 缺少一端或端点 ID 异常。 |
 | `ambiguous` | 存在多组或重复端点，请只保留一组。 |
 | `default_output` | 请把系统与通信默认播放设备切回耳机或扬声器。 |
 | `busy` | 独占受限或端点被占用，请检查设备设置并关闭占用程序。 |

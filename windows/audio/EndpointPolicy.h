@@ -79,10 +79,11 @@ inline Selection Select(const std::vector<Endpoint>& endpoints, const Defaults& 
       if (CableName(e.description)) detected = true;
       continue;
     }
-    if (a.node.empty() || !a.signedInf || !Equal(a.service, L"VBAudioVACMME") ||
+    if (a.node.empty() || !Equal(a.service, L"VBAudioVACMME") ||
         !Equal(a.provider, L"VB-Audio Software") || !Equal(a.product, L"VB-Audio Virtual Cable") ||
         !(a.version == L"3.5.2.0" || a.version == L"3.3.1.7"))
-      return {"incompatible"};
+      return {"driver_identity"};
+    if (!a.signedInf) return {"driver_catalog"};
 #endif
     detected = true;
     if (node.empty()) node = a.node;
@@ -90,8 +91,8 @@ inline Selection Select(const std::vector<Endpoint>& endpoints, const Defaults& 
     if (e.id.empty()) return {"incompatible"};
 #ifndef EASYLINK_LAB_AUDIO
     if (e.render && WidePort(e.description)) continue;
-    if (!Equal(e.description, e.render ? kInput : kOutput) || (e.render && !e.speaker))
-      return {"incompatible"};
+    if (!Equal(e.description, e.render ? kInput : kOutput)) return {"port_name"};
+    if (e.render && !e.speaker) return {"port_type"};
 #endif
     if (e.render) {
       if (target) return {"ambiguous"};
@@ -103,6 +104,10 @@ inline Selection Select(const std::vector<Endpoint>& endpoints, const Defaults& 
     }
   }
   if (!detected) return {"missing"};
+#ifndef EASYLINK_LAB_AUDIO
+  if (node.empty()) return {"driver_identity"};
+  if (!target || !capture) return {"pair_missing"};
+#endif
   if (!target || !capture || Equal(target->id, capture->id)) return {"incompatible"};
   // All three roles and every endpoint on this adapter, including 16 Ch.
   for (const auto& id : defaults) {

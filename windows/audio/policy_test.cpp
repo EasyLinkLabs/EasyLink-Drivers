@@ -50,13 +50,13 @@ void Policy() {
   check({headset, feed, microphone}, "default_output");
 #else
   check({headset, feed, microphone}, "missing"); // lab is never a fallback
-  check({headset, input}, "incompatible");
-  check({headset, wide, output}, "incompatible");
+  check({headset, input}, "pair_missing");
+  check({headset, wide, output}, "pair_missing");
   check({headset, input, output}, "ready");
   auto compact = wide;
   compact.description = L"CABLE In 16ch";
   check({headset, input, compact, output}, "ready");
-  check({headset, compact, output}, "incompatible");
+  check({headset, compact, output}, "pair_missing");
   roles[0] = compact.id;
   check({headset, compact, output, input}, "default_output");
   roles[0] = headset.id;
@@ -64,7 +64,7 @@ void Policy() {
   disguised.adapter = headset.adapter;
   assert(!MonitorAllowed(disguised));
   compact.description = L"CABLE In 16ch (other)";
-  check({headset, compact, output, input}, "incompatible");
+  check({headset, compact, output, input}, "port_name");
   List routes{wide, output, headset, input};
   check(routes, "ready");
   for (size_t role = 0; role < roles.size(); ++role) {
@@ -84,7 +84,7 @@ void Policy() {
                       &Adapter::product, &Adapter::provider, &Adapter::version}) {
     auto wrong = input;
     (wrong.adapter.*member).clear();
-    check({headset, wrong, output}, "incompatible");
+    check({headset, wrong, output}, member == &Adapter::hardware ? "pair_missing" : "driver_identity");
   }
   auto mismatch = output;
   mismatch.adapter.node = L"other-adapter";
@@ -96,22 +96,22 @@ void Policy() {
   check({unknown, input, output}, "unavailable");
   auto fake = input;
   fake.adapter.signedInf = false;
-  check({headset, fake, output}, "incompatible");
+  check({headset, fake, output}, "driver_catalog");
   fake = input;
   fake.adapter.hardware = L"VBAudioVACWDM2";
-  check({headset, fake, output}, "incompatible");
+  check({headset, fake, output}, "pair_missing");
   fake = input;
   fake.speaker = false;
-  check({headset, fake, output}, "incompatible");
+  check({headset, fake, output}, "port_type");
   fake = input;
   fake.description = L"CABLE Input (other)";
-  check({headset, fake, output}, "incompatible");
+  check({headset, fake, output}, "port_name");
   fake = input;
   fake.render = false;
-  check({headset, fake, output}, "incompatible");
+  check({headset, fake, output}, "port_name");
   fake = headset;
   fake.description = kInput;
-  check({headset, fake}, "incompatible");
+  check({headset, fake}, "driver_identity");
 #endif
 }
 
