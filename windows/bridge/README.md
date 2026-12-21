@@ -1,6 +1,27 @@
 # 安卓手机到 Windows 的 WebRTC 输出
 
-## 仅摄像头的客户端插件
+## v0.5 桌面插件
+
+在仓库根目录执行。需要 Python 3.12+，目标目录须不存在。将 Windows 构建使用的 `flutter_webrtc` 路径指向生成目录。脚本只准备插件源码，不安装设备或更改默认音频路由。
+
+```powershell
+python windows/bridge/prepare.py --desktop desktop-plugin
+```
+
+视频沿用下方 v0.4 协议。音频适用于 Windows 11 x64 工作站和[获支持的独立虚拟音频端点](../audio/README.md)，不随插件分发第三方驱动。电脑需先检查手机授权，用户手动启用后才可发送。所有调用使用 `MethodChannel('FlutterWebRTC.Method')`。
+
+| 方法 | 参数和结果 |
+| --- | --- |
+| `easylinkIsolatedAudio` | 无参数，返回 `true` 表明插件具有独立控制接口。旧插件不支持时保持远端音轨禁用。 |
+| `easylinkAudioStatus` | 无参数时在后台检查端点，不打开播放流。传 `{last: true}` 查询最近一次输出状态。可能返回 `ready`、`missing`、`incompatible`、`ambiguous`、`default_output`、`busy`、`format`、`changed`、`unsupported` 或 `unavailable`。 |
+| `easylinkMonitorAudio` | 传 `connection`、`track`、`enabled`。首次收到音轨时用 `false` 确认本机静音。仅用户显式试听时传 `true`，每 500 毫秒续期。返回 `false` 时停止试听。 |
+| `easylinkOutput` | 传 `kind: 'audio'`、`connection`、`track`、`action`、`confirmed`。启动和续期还须传布尔值 `muted`。启用时 `action: 'start'` 且 `confirmed: true`。每 500 毫秒发 `renew`，手机静音变化时立即续期。返回 `false` 后停止。结束时发 `stop`。 |
+
+- 在发布远端音轨事件前，原生插件将本地播放音量设为零。试听和虚拟麦克风互斥。试听会核对默认输出，后台约每 400 毫秒重新检查，失去授权续期或检查失败时关闭。设备切换检测存在时间窗口，切换默认设备前应先关闭试听。用户不能把虚拟音频端点设为默认扬声器。
+- 输出只从获准的远端接收器获取 PCM。一次只接入一条音轨。手机静音时清队列、暂停传入样本，保持独占端点和续期，解除静音自动恢复本次会话。断连、撤销、续期失败后释放接收器和专用端点，重新启用需要新的用户操作。缺少端点时不回退到扬声器。
+- 两个状态查询都可在配对前调用，不会创建媒体工厂。设备探测的签名检查在后台执行，再通过 Flutter 任务队列回复。探测结果不能保证稍后的独占打开一定成功。
+
+## v0.4 仅摄像头的客户端插件
 
 用于 Windows 11 x64 的 EasyLink Camera。以下命令在仓库根目录生成独立的 `flutter_webrtc` 1.8.0 插件副本，保留第三方许可证，不改 pub 缓存。构建客户端时让 Windows 插件链接指向该目录。该命令不会注册或安装虚拟摄像头。
 
@@ -49,7 +70,7 @@ flutter build apk --debug --no-pub --target-platform android-arm64
 - 脚本固定 [EasyLink 87f4a93](https://github.com/EasyLinkLabs/EasyLink/tree/87f4a930b41a4f222918d02fcd00a4e59ba60b03)、[EasyLink-Core aeaa308](https://github.com/EasyLinkLabs/EasyLink-Core/tree/aeaa30842f97706dac5579115399207baf0f0a26)、[flutter_webrtc 1.8.0](https://pub.dev/packages/flutter_webrtc/versions/1.8.0) 与 Windows x64 libwebrtc m150.7871.10。下载后校验 SHA-256，客户端差异见 [client.patch](client.patch)。不带任何选项时仅生成含实验音频的独立插件。第三方许可保留在下载的项目中。
 - 生成的桌面插件仅适用于 Windows x64。若要适配其他平台，还需要该平台的接收轨道、默认静音和设备实现。
 
-## 数据与授权边界
+## 实验版的数据与授权边界
 
 - 配对请求仅在手机勾选时附加 `outputCamera: true` 或 `outputMicrophone: true`。电脑同时检查对应来源、会话状态及本地开关。缺字段、非布尔值、来源未获准、已关闭或已结束时均不允许输出。文件传输凭证与该流程无关。
 - Flutter 控件只在点击时发出启动命令。Windows 插件只接收已连接的对应 peer connection 上唯一匹配的、仍存活且已启用的 receiver 轨道。每 500 毫秒重新核对连接、receiver ID、轨道 ID 与种类。原生层拒绝本地采集源，不读取电脑摄像头、麦克风、桌面或系统混音。桥本身不写录音录像文件。
@@ -69,3 +90,9 @@ ctest --test-dir output-test -C Release --output-on-failure
 ```
 
 [Windows remote track bridge 工作流](../../.github/workflows/windows-bridge.yml) 检查双端 libwebrtc 协商、合成视频经真实管道输出、镜像、断开清黑、无读取者续期和陈旧帧失效。两个反向用例分别验证正式 ACL 拒绝同账号读取、测试 ACL 放行后非 FrameServer 进程仍无法获得首字节。正向管道测试只放行当前测试进程。工作流还会构建 Windows 和 Android 实验版。CI 不安装虚拟设备，也未验证真实手机传流、驱动加载、会议应用收音或画面。实测时需分别覆盖单摄像头、单麦克风、同时使用、撤销、断网、窗口隐藏、重新配对及跨账号拒绝。
+
+### 隔离的音画回归
+
+Linux x86_64 普通账号可运行 `python3 windows/bridge/tests/run_audio.py`。需 g++、PulseAudio、libpulse-dev 及 [libwebrtc 依赖](../../docs/rtc-loopback/README.md)。可用 `--archive 文件名` 指定已下载的固定版 SDK 压缩包。
+
+测试复用正式版的 `RemoteOutput.cpp`、两端真实 WebRTC 连接和合成视频、音频。私有 PulseAudio 服务器只加载空输出，测量其监听流，先验证默认静音及专用音频回调有声，再用显式试听作正对照。音频端点和视频管道使用内存测试替身。Windows 工作流另外编译正式版插件并检查真实管道和未授权调用。此测试不能替代 Windows 实机上对扬声器、WASAPI、VB-CABLE 及会议软件的验证。

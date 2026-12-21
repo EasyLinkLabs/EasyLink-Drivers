@@ -5,7 +5,8 @@ on:
     paths:
       - 'windows/bridge/**'
       - 'windows/camera/**'
-      - 'windows/audio/AudioFeed.*'
+      - 'windows/audio/**'
+      - 'docs/rtc-loopback/run.py'
       - '.github/workflows/windows-bridge.yml'
   workflow_dispatch:
 
@@ -13,6 +14,19 @@ permissions:
   contents: read
 
 jobs:
+  synthetic-audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare private null-sink test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pulseaudio libpulse-dev libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1
+      - name: Check decoded audio and silent playout with two real peers
+        run: python3 windows/bridge/tests/run_audio.py
   native:
     runs-on: windows-2022
     timeout-minutes: 8
@@ -29,10 +43,20 @@ jobs:
               (Select-String -Path 'camera-plugin/windows/CMakeLists.txt' -Pattern 'EASYLINK_LAB_AUDIO|AudioFeed')) {
             throw 'Lab-only audio or UI in camera plugin'
           }
+      - name: Prepare the isolated desktop plugin
+        run: |
+          python windows/bridge/prepare.py --desktop desktop-plugin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path 'desktop-plugin/windows/easylink/AudioFeed.cpp') -or
+              (Test-Path 'desktop-plugin/lib/easylink_output.dart') -or
+              (Select-String -Path 'desktop-plugin/windows/CMakeLists.txt' -Pattern 'EASYLINK_LAB_AUDIO')) {
+            throw 'Incorrect desktop audio configuration'
+          }
       - name: Configure pinned libwebrtc and Windows output adapters
         run: |
           $sources = (Resolve-Path 'camera-plugin/windows/easylink').Path
-          cmake -S windows/bridge -B output-test -A x64 "-Dcamera_sources=$sources"
+          $desktop = (Resolve-Path 'desktop-plugin/windows/easylink').Path
+          cmake -S windows/bridge -B output-test -A x64 "-Dcamera_sources=$sources" "-Ddesktop_sources=$desktop"
       - name: Compile camera pipe and dedicated audio feeder
         run: cmake --build output-test --config Release
       - name: Check conversions, permissions, camera reader and disconnect
@@ -49,6 +73,20 @@ jobs:
           channel: stable
           flutter-version: '3.41.9'
           cache: true
+      - name: Compile the production desktop plugin in a clean Flutter host
+        run: |
+          python windows/bridge/prepare.py --desktop desktop-plugin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter create --empty --no-pub --platforms=windows desktop_smoke
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Location desktop_smoke
+          $spec = Get-Content -Raw pubspec.yaml
+          ($spec -replace '(?m)^dependencies:', "dependencies:`n  flutter_webrtc:`n    path: ../desktop-plugin") | Set-Content pubspec.yaml
+          flutter build windows --release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'flutter_webrtc_plugin.dll','libwebrtc.dll') {
+            if (!(Test-Path "build/windows/x64/runner/Release/$name")) { throw "Missing $name" }
+          }
       - name: Prepare isolated EasyLink, Core and WebRTC sources
         run: python windows/bridge/prepare.py --client --core lab
       - name: Prepare pinned LocalSend Rust sources

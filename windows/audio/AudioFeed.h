@@ -1,11 +1,10 @@
 // Copyright EasyLink contributors. Apache-2.0
 #pragma once
-#include <array>
+#include "RenderQueue.h"
 #include <atomic>
-#include <cstddef>
-#include <cstdint>
 #include <future>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace easylink {
@@ -17,19 +16,23 @@ class AudioFeed final {
   ~AudioFeed() { Stop(); }
   AudioFeed(const AudioFeed&) = delete;
   AudioFeed& operator=(const AudioFeed&) = delete;
+  static std::string Status();
+  static bool MonitorSafe();
+  std::string LastStatus() const { return status_.load(); }
   bool Start();
+  bool Mute(bool muted);
   void Push(const int16_t* stereo, size_t frames);
   void Stop();
   bool Active() const { return active_.load(); }
 
  private:
   void Run(std::promise<bool> ready);
-  static constexpr size_t kFrames = 480;
-  std::array<int16_t, 2*kFrames> block_{};
+  audio::RenderQueue queue_;
   std::thread worker_;
   std::mutex mutex_;
   std::atomic<bool> active_{false};
-  bool pending_ = false;
-  uint64_t received_ = 0;
+  std::atomic<bool> flush_{false};
+  std::atomic<const char*> status_{"unavailable"};
+  bool muted_ = false;
 };
-}
+} // namespace easylink

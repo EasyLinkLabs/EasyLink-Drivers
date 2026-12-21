@@ -7,7 +7,6 @@
 #include <cstring>
 
 namespace easylink {
-#ifdef EASYLINK_LAB_AUDIO
 // One 10 ms signed PCM16 stereo block for the dedicated WASAPI input.
 struct AudioBlock {
     std::array<int16_t, 960> samples;
@@ -31,8 +30,6 @@ inline bool ToStereo(const void* data, int bits, int rate, size_t channels,
     }
     return true;
 }
-
-#endif
 
 struct VideoBlock {
     camera::FrameHeader header;

@@ -39,7 +39,7 @@ def extract(root, url, sha256):
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         tar.extractall(root, filter="data")
 
-def prepare(root, camera_only=False):
+def prepare(root, camera_only=False, desktop=False):
     extract(root, ARCHIVE, SHA256)
     dest = root / "windows" / "easylink"
     dest.mkdir()
@@ -47,7 +47,12 @@ def prepare(root, camera_only=False):
         "RemoteOutput.h", "RemoteOutput.cpp", "PipeWriter.h", "PipeWriter.cpp", "MediaBlocks.h",
     )] + [HERE.parent / "camera" / name for name in ("CameraPipe.h", "CameraUser.h")]
     if not camera_only:
-        sources += [HERE.parent / "audio" / name for name in ("AudioFeed.h", "AudioFeed.cpp")]
+        sources += [HERE.parent / "audio" / name for name in (
+            "AudioFeed.h", "AudioFeed.cpp", "EndpointPolicy.h", "RenderQueue.h",
+        )]
+    if desktop:
+        sources.append(HERE / "AudioProbe.h")
+    if not camera_only and not desktop:
         shutil.copyfile(HERE / "easylink_output.dart", root / "lib" / "easylink_output.dart")
     for path in sources:
         shutil.copyfile(path, dest / path.name)
@@ -60,14 +65,54 @@ def prepare(root, camera_only=False):
     replace(header, "  void initLoggerCallback(",
             "  easylink::RemoteOutput outputs_;\n  void initLoggerCallback(")
     anchor = '  if (method_call.method_name().compare("createPeerConnection") == 0) {'
+    if desktop:
+        replace(header, '#include "easylink/RemoteOutput.h"',
+                '#include "easylink/RemoteOutput.h"\n#include "easylink/AudioProbe.h"')
+        replace(header, "  easylink::RemoteOutput outputs_;",
+                "  easylink::AudioProbe audio_probe_;\n  easylink::RemoteOutput outputs_;")
+        before_init = "  // Everything below needs the factory. If the Dart side never called"
+        replace(impl, before_init, """  if (method_call.method_name() == "easylinkIsolatedAudio") {
+    result->Success(EncodableValue(true));
+    return;
+  }
+  if (method_call.method_name() == "easylinkAudioStatus") {
+    if (method_call.arguments() && TypeIs<EncodableMap>(*method_call.arguments()) &&
+        findBoolean(GetValue<EncodableMap>(*method_call.arguments()), "last")) {
+      result->Success(EncodableValue(outputs_.AudioStatus(true)));
+    } else {
+      audio_probe_.Query(task_runner_, std::move(result));
+    }
+    return;
+  }
+""" + before_init)
+        replace(impl, anchor, """  if (method_call.method_name() == "easylinkMonitorAudio" && method_call.arguments() &&
+      TypeIs<EncodableMap>(*method_call.arguments())) {
+    const auto args = GetValue<EncodableMap>(*method_call.arguments());
+    const auto id = findString(args, "connection");
+    const bool ok = outputs_.Monitor(PeerConnectionForId(id), id,
+        findString(args, "track"), findBoolean(args, "enabled"));
+    result->Success(EncodableValue(ok));
+    return;
+  }
+""" + anchor)
+        # A generic volume setter cannot authorize remote playout.
+        replace(impl, "    audioTrack->SetVolume(volume.value());", """    if (volume.value() != 0.0) {
+      result->Error("setVolume", "Use the EasyLink remote audio monitor");
+      return;
+    }
+    audioTrack->SetVolume(0.0);""")
     replace(impl, anchor, """  // EasyLink: the only entry point that can authorize remote output.
   if (method_call.method_name() == "easylinkOutput" && method_call.arguments() &&
       TypeIs<EncodableMap>(*method_call.arguments())) {
     const auto args = GetValue<EncodableMap>(*method_call.arguments());
     const auto id = findString(args, "connection");
+    std::optional<bool> muted;
+    const auto flag = args.find(EncodableValue("muted"));
+    if (flag != args.end() && TypeIs<bool>(flag->second))
+      muted = GetValue<bool>(flag->second);
     const bool ok = outputs_.Command(PeerConnectionForId(id), id,
         findString(args, "track"), findString(args, "kind"),
-        findString(args, "action"), findBoolean(args, "confirmed"), findBoolean(args, "mirror"));
+        findString(args, "action"), findBoolean(args, "confirmed"), findBoolean(args, "mirror"), muted);
     result->Success(EncodableValue(ok));
     return;
   }
@@ -78,7 +123,20 @@ def prepare(root, camera_only=False):
     disable = "      track->set_enabled(GetValue<bool>(enable));"
     replace(impl, disable,
             "      if (!GetValue<bool>(enable)) outputs_.Disable(track_id);\n" + disable)
-    if not camera_only:
+    if desktop:
+        observer = cpp / "src" / "flutter_peerconnection.cc"
+        replace(observer, '#include "flutter_peerconnection.h"',
+                '#include "flutter_peerconnection.h"\n#include "easylink/RemoteOutput.h"')
+        # Cover both Unified Plan and legacy streams before publishing events.
+        for method in ("OnAddTrack", "OnTrack"):
+            source = observer.read_text(encoding="utf-8")
+            start = source.index("void FlutterPeerConnectionObserver::" + method + "(")
+            end = source.index("    remote_tracks_[", start)
+            block = source[start:end]
+            replace(observer, block, block + "    easylink::RemoteOutput::Silence(track.get());\n")
+        marker = "  for (scoped_refptr<RTCAudioTrack> track : audio_tracks.std_vector()) {"
+        replace(observer, marker, marker + "\n    easylink::RemoteOutput::Silence(track.get());")
+    elif not camera_only:
         # The lab Dart client uses SetVolume. The camera-only client keeps
         # upstream mute behavior and never enables a separate audio sink.
         observer = cpp / "src" / "flutter_peerconnection.cc"
@@ -112,9 +170,10 @@ def prepare(root, camera_only=False):
     libs = ["  advapi32.lib"]
     if not camera_only:
         extra.append('  "easylink/AudioFeed.cpp"')
-        libs.append("  propsys.lib")
+        libs.extend(["  propsys.lib", "  cfgmgr32.lib", "  setupapi.lib"])
         flags = "target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)"
-        replace(cmake, flags, flags + "\ntarget_compile_definitions(${PLUGIN_NAME} PRIVATE EASYLINK_LAB_AUDIO)")
+        audio_mode = "EASYLINK_DESKTOP_AUDIO" if desktop else "EASYLINK_LAB_AUDIO"
+        replace(cmake, flags, flags + "\ntarget_compile_definitions(${PLUGIN_NAME} PRIVATE " + audio_mode + ")")
     anchor = '  "application_loopback_capturer.cc"'
     replace(cmake, anchor, "\n".join(extra + [anchor]))
     replace(cmake, "  avrt.lib", "\n".join(libs + ["  avrt.lib"]))
@@ -146,6 +205,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--camera-only", action="store_true",
                       help="Generate a standalone flutter_webrtc plugin without lab audio or UI")
+    mode.add_argument("--desktop", action="store_true",
+                      help="Generate the standalone camera and isolated audio plugin")
     mode.add_argument("--client", action="store_true",
                         help="Include the paired EasyLink Android and Windows experiment")
     parser.add_argument("--core", action="store_true",
@@ -156,7 +217,7 @@ if __name__ == "__main__":
     if args.client:
         prepare_client(args.destination.resolve())
     else:
-        prepare(args.destination.resolve(), camera_only=args.camera_only)
+        prepare(args.destination.resolve(), camera_only=args.camera_only, desktop=args.desktop)
     if args.core:
         root = args.destination.resolve()
         extract(root / "core-source", CORE_ARCHIVE, CORE_SHA256)

@@ -3,10 +3,40 @@ on:
   push:
     branches: [main]
     paths: ['windows/audio/**', '.github/workflows/windows-audio.yml']
+  pull_request:
+    paths: ['windows/audio/**', '.github/workflows/windows-audio.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  audio:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check production endpoint policy, PCM queue and read-only WASAPI discovery
+        shell: cmd
+        working-directory: windows/audio
+        run: |
+          "%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath > "%RUNNER_TEMP%\vs-audio.txt" || exit /b 1
+          set /p VS=<"%RUNNER_TEMP%\vs-audio.txt" || exit /b 1
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "LIBS=ole32.lib uuid.lib propsys.lib cfgmgr32.lib setupapi.lib"
+          cl /nologo /EHsc /std:c++17 /W4 policy_test.cpp AudioFeed.cpp %LIBS% /Fe:policy.exe || exit /b 1
+          policy.exe || exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 /DEASYLINK_LAB_AUDIO policy_test.cpp AudioFeed.cpp %LIBS% /Fe:lab-policy.exe || exit /b 1
+          lab-policy.exe || exit /b 1
+          cl /nologo /EHsc /std:c++17 /W4 test.cpp /Fe:pipe-test.exe || exit /b 1
+          pipe-test.exe || exit /b 1
+      - name: Describe validation scope
+        run: |
+          'Synthetic endpoints, PCM jitter and read-only discovery only. No driver installed. Exclusive rendering and conferencing apps not verified.' >> $env:GITHUB_STEP_SUMMARY
   compile:
     runs-on: windows-2022
     timeout-minutes: 18
@@ -21,12 +51,6 @@ jobs:
           path: upstream
           sparse-checkout: audio/simpleaudiosample
           persist-credentials: false
-      - name: Check PCM buffering and the WASAPI producer
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cl /nologo /EHsc /std:c++17 /W4 windows\audio\test.cpp windows\audio\AudioFeed.cpp ole32.lib uuid.lib propsys.lib /Fe:pipe-test.exe || exit /b 1
-          pipe-test.exe
       - name: Prepare pinned WDK project
         run: |
           python windows/audio/prepare.py upstream build

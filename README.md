@@ -2,15 +2,17 @@
 
 Windows 和 macOS 上的 EasyLink 虚拟摄像头、麦克风适配与验证工具。
 
-**Windows 11 x64 摄像头已接入 [EasyLink v0.4 客户端](https://github.com/EasyLinkLabs/EasyLink)。** 从[官网](https://easylinklabs.github.io/EasyLink-Web/)获取 v0.4 或更新的测试安装包，在「音视频预览」中选择安装。只传文件或在易连内预览无需安装组件。系统麦克风和 macOS 虚拟设备仍为开发实验。
+**Windows 11 x64 摄像头已接入 [EasyLink v0.4 客户端](https://github.com/EasyLinkLabs/EasyLink)。** 从[官网](https://easylinklabs.github.io/EasyLink-Web/)获取 v0.4 或更新的测试安装包，在「音视频预览」中选择安装。只传文件或在易连内预览无需安装组件。v0.5 增加 Windows 会议麦克风输出，依赖用户自行安装的第三方 VB-CABLE 标准版。易连自研的 WaveRT 驱动及 macOS 虚拟设备仍为开发实验。
 
 ## 组件与测试
+
+Windows 麦克风在手机授权、电脑手动开启后，将远端音频定向写入 CABLE Input。会议软件选择 **CABLE Output (VB-Audio Virtual Cable)**。Windows 默认输出和通信输出请保留耳机或音箱。[兼容版本、许可说明及使用限制](windows/audio/README.md)。易连不捆绑第三方声卡和实验驱动。
 
 Windows 摄像头使用 Media Foundation 用户态媒体源。首次安装和卸载会请求管理员批准，设备仅在当前用户启动输出期间可用。每次需手机允许用作电脑摄像头、电脑同意预览、手机开始共享，再由电脑主动开启系统输出。
 
 | 平台 | 摄像头 | 麦克风 | WebRTC 接入 |
 | --- | --- | --- | --- |
-| Windows 11 x64 | [Media Foundation 媒体源与控制程序](windows/camera/) | [WaveRT 驱动与专用 WASAPI 写入端](windows/audio/) | [Windows 与安卓实验客户端](windows/bridge/) |
+| Windows 11 x64 | [Media Foundation 媒体源与控制程序](windows/camera/) | [WaveRT 驱动与专用 WASAPI 写入端](windows/audio/) | [客户端视频与音频接入](windows/bridge/) |
 | macOS 13+ | [Core Media I/O Camera Extension](macos/camera/) | [Core Audio HAL 插件](macos/audio/) | [视频与组合实验客户端](macos/bridge/) · [音频接入](macos/audio/rtc/) |
 
 目前各组件分开编译和测试。桌面端配对需要 EasyLink-Core 生成临时身份。接入测试区分轨道授权、数据写入和系统设备三个环节。仅生成客户端不会注册虚拟设备。
@@ -27,7 +29,7 @@ Windows 摄像头使用 Media Foundation 用户态媒体源。首次安装和卸
 
 ## 检查系统能否列出设备
 
-适合开发者在组件安装前、启用后、卸载后对照检查。进入本仓库根目录，在目标电脑上运行。默认查两项，将末尾的 `both` 换成 `camera` 或 `microphone` 可以单独检查。
+适合开发者在组件安装前、启用后、卸载后对照检查。进入本仓库根目录，在目标电脑上运行。该脚本只查找自研设备名称，不包含 VB-CABLE。v0.5 对虚拟线的检测在 Windows 客户端的「音视频预览」中。脚本默认查两项，将末尾的 `both` 换成 `camera` 或 `microphone` 可以单独检查。
 
 **Windows 11** 使用系统自带的 Windows PowerShell 5.1 和 WinRT 采集设备枚举接口。
 
