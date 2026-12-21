@@ -41,6 +41,7 @@ if(WIN32)
   target_link_libraries(remote_output PRIVATE ole32 uuid propsys)
   add_executable(camera_output video_test.cpp "${camera_sources}/RemoteOutput.cpp"
     "${camera_sources}/PipeWriter.cpp" ../camera/PipeReader.cpp)
+  target_link_libraries(camera_output PRIVATE ws2_32)
   foreach(target IN ITEMS remote_output camera_output)
     test_pipe(${target})
     target_include_directories(${target} PRIVATE "${sdk}/include")

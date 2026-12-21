@@ -3,6 +3,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
 #include "CameraUser.h"
 #include "PipeReader.h"
 #include "RemoteOutput.h"
@@ -47,8 +50,10 @@ void Exchange(RTCPeerConnection* source, RTCPeerConnection* destination, bool of
     std::promise<std::string> withIce;
     source->GetLocalDescription([&](const char* text, const char*) { withIce.set_value(text); },
         [&](const char*) { withIce.set_value(""); });
+    const auto complete = withIce.get_future().get();
+    Require(complete.find("a=candidate:") != std::string::npos, "gather local ICE candidate");
     std::promise<bool> accepted;
-    destination->SetRemoteDescription(withIce.get_future().get(), type,
+    destination->SetRemoteDescription(complete, type,
         [&]() { accepted.set_value(true); }, [&](const char*) { accepted.set_value(false); });
     Require(accepted.get_future().get(), "set remote description");
 }
@@ -67,7 +72,11 @@ void Exercise(const scoped_refptr<RTCPeerConnectionFactory>& factory) {
     Exchange(rx.get(), tx.get(), false);
     for (int i = 0; i < 120 && rx->peer_connection_state() != RTCPeerConnectionStateConnected; ++i)
         std::this_thread::sleep_for(50ms);
-    Require(rx->peer_connection_state() == RTCPeerConnectionStateConnected, "connect");
+    if (rx->peer_connection_state() != RTCPeerConnectionStateConnected) {
+        std::cerr << "ICE states " << tx->ice_connection_state()
+                  << " / " << rx->ice_connection_state() << std::endl;
+        Require(false, "connect");
+    }
     const auto receivers = rx->receivers().std_vector();
     Require(receivers.size() == 1 && receivers.front()->track(), "one remote track");
     const auto id = receivers.front()->track()->id().std_string();
@@ -125,7 +134,12 @@ void Exercise(const scoped_refptr<RTCPeerConnectionFactory>& factory) {
 } // namespace
 
 int main() {
-    libwebrtc::LibWebRTC::Initialize();
+#ifdef _WIN32
+    // The standalone test has no Dart VM to initialize process-wide Winsock.
+    WSADATA sockets{};
+    Require(WSAStartup(MAKEWORD(2, 2), &sockets) == 0, "start Winsock");
+#endif
+    Require(libwebrtc::LibWebRTC::Initialize(), "initialize WebRTC");
     {
         auto factory = libwebrtc::LibWebRTC::CreateRTCPeerConnectionFactory();
         factory->Initialize();
@@ -133,5 +147,8 @@ int main() {
         factory->Terminate();
     }
     libwebrtc::LibWebRTC::Terminate();
+#ifdef _WIN32
+    WSACleanup();
+#endif
     std::cout << "Remote synthetic WebRTC video -> NV12, mirror, consent and disconnect OK\n";
 }
