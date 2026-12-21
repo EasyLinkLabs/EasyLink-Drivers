@@ -41,11 +41,18 @@ static CMIOObjectID findObject(CMIOObjectID parent, bool output) {
     CMIOObjectID found = 0;
     if (!CMIOObjectGetPropertyData(parent, &addr, 0, NULL, size, &used, ids) && used <= size) {
         for (UInt32 i = 0; i < used / sizeof(*ids); i++) {
-            if (matches(ids[i], output)) { found = ids[i]; break; }
+            if (!matches(ids[i], output)) continue;
+            if (found) { found = 0; break; } // never guess between matches
+            found = ids[i];
         }
     }
     free(ids);
     return found;
+}
+
+bool ELCameraAvailable(void) {
+    CMIODeviceID device = findObject(kCMIOObjectSystemObject, false);
+    return device && findObject(device, true) != 0;
 }
 
 ELWriter *ELCameraOpen(bool videoSharingApproved) {

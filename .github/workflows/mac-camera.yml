@@ -22,5 +22,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compile unsigned host and extension, test pixels without camera access
+      - name: Build universal extension, reject ad-hoc trust and test synthetic pixels
         run: bash macos/camera/check.sh

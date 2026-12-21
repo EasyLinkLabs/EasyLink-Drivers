@@ -82,7 +82,7 @@ final class Camera: NSObject, CMIOExtensionProviderSource {
 
     fileprivate func authorizeWriter(_ client: CMIOExtensionClient) -> Bool {
         guard !writing, writer == nil || writer?.clientID == client.clientID,
-              client.signingID != nil,
+              client.signingID == "io.easylinklabs.easylink",
               let team = Bundle.main.object(forInfoDictionaryKey: "EasyLinkTeamID") as? String,
               ELTrustedProcess(client.pid, team) else { return false }
         writer = client

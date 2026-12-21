@@ -5,6 +5,9 @@
 
 typedef struct ELWriter ELWriter;
 
+// Read-only. No stream, buffer queue or physical camera is opened.
+bool ELCameraAvailable(void);
+
 // Call on a single serial queue. Each handle belongs to ONE approved video
 // session. Never open for audio-only sessions. Stop on revocation or disconnect.
 ELWriter *ELCameraOpen(bool videoSharingApproved);

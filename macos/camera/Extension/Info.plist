@@ -4,17 +4,17 @@
 <dict>
     <key>CFBundlePackageType</key><string>SYSX</string>
     <key>CFBundleExecutable</key><string>EasyLinkCamera</string>
-    <key>CFBundleIdentifier</key><string>io.easylinklabs.easylink.CameraHost.Camera</string>
+    <key>CFBundleIdentifier</key><string>io.easylinklabs.easylink.Camera</string>
     <key>CFBundleName</key><string>EasyLink Camera</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.6.0</string>
+    <key>CFBundleVersion</key><string>600</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSSystemExtensionUsageDescription</key>
     <string>在用户同意共享后向视频应用提供 EasyLink Camera 画面。</string>
     <key>CMIOExtension</key>
     <dict>
         <key>CMIOExtensionMachServiceName</key>
-        <string>$(TeamIdentifierPrefix)io.easylinklabs.easylink.CameraHost.Camera</string>
+        <string>$(TeamIdentifierPrefix)io.easylinklabs.easylink.Camera</string>
     </dict>
     <key>EasyLinkTeamID</key><string>$(DEVELOPMENT_TEAM)</string>
 </dict>

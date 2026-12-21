@@ -19,8 +19,7 @@ bool ELTrustedProcess(int32_t pid, const char *team) {
     if (status != errSecSuccess) return false;
     CFStringRef expression = CFStringCreateWithFormat(NULL, NULL,
         CFSTR("anchor apple generic and certificate leaf[subject.OU] = \"%s\" and "
-              "(identifier \"io.easylinklabs.easylink\" or "
-              "identifier \"io.easylinklabs.easylink.CameraHost\")"), team);
+              "identifier \"io.easylinklabs.easylink\""), team);
     SecRequirementRef requirement = NULL;
     if (expression) {
         SecRequirementCreateWithString(expression, kSecCSDefaultFlags, &requirement);

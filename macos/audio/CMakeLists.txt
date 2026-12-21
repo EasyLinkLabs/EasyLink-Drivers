@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(EasyLinkMicrophone VERSION 0.1.0 LANGUAGES CXX)
+project(EasyLinkMicrophone VERSION 0.6.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
@@ -45,7 +45,7 @@ target_link_libraries(aspl PUBLIC "-framework CoreFoundation" "-framework CoreAu
 
 add_library(EasyLinkMicClient STATIC EasyLinkMic.cpp)
 target_include_directories(EasyLinkMicClient PUBLIC .)
-target_link_libraries(EasyLinkMicClient PUBLIC "-framework CoreAudio" "-framework CoreFoundation")
+target_link_libraries(EasyLinkMicClient PUBLIC "-framework CoreAudio" "-framework CoreFoundation" "-framework Security")
 
 add_library(mic_device STATIC Microphone.cpp Authority.cpp)
 target_compile_definitions(mic_device PRIVATE EASYLINK_TEAM_ID="${EASYLINK_TEAM_ID}")

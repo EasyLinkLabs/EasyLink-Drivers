@@ -2,8 +2,75 @@
 #include "EasyLinkMic.h"
 #include "PcmBuffer.hpp"
 #include "Property.hpp"
+#include <Security/Security.h>
+#include <sys/stat.h>
 
 namespace {
+template<class T>
+struct Ref {
+    T value = nullptr;
+    ~Ref() { if (value) CFRelease(value); }
+};
+
+// The driver checks the writer independently. Also reject a look-alike
+// device in the client before any consented PCM leaves this process.
+bool trustedInstallation() {
+    constexpr const char path[] = "/Library/Audio/Plug-Ins/HAL/EasyLinkMicrophone.driver";
+    struct stat st{};
+    if (lstat(path, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != 0 ||
+        (st.st_mode & (S_IWGRP | S_IWOTH))) return false;
+    Ref<SecCodeRef> running;
+    Ref<SecStaticCodeRef> app, plugin;
+    Ref<CFDictionaryRef> info;
+    if (SecCodeCopySelf(kSecCSDefaultFlags, &running.value) ||
+        SecCodeCopyStaticCode(running.value, kSecCSDefaultFlags, &app.value) ||
+        SecCodeCopySigningInformation(app.value, kSecCSSigningInformation, &info.value))
+        return false;
+    auto team = static_cast<CFStringRef>(CFDictionaryGetValue(info.value, kSecCodeInfoTeamIdentifier));
+    char id[11]{};
+    if (!team || CFGetTypeID(team) != CFStringGetTypeID() ||
+        !CFStringGetCString(team, id, sizeof(id), kCFStringEncodingASCII) ||
+        std::strspn(id, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != 10) return false;
+    Ref<CFURLRef> url;
+    url.value = CFURLCreateFromFileSystemRepresentation(nullptr,
+        reinterpret_cast<const UInt8*>(path), sizeof(path) - 1, true);
+    if (!url.value || SecStaticCodeCreateWithPath(url.value, kSecCSDefaultFlags, &plugin.value))
+        return false;
+    for (bool host : {true, false}) {
+        Ref<CFStringRef> expression;
+        expression.value = CFStringCreateWithFormat(nullptr, nullptr,
+            CFSTR("anchor apple generic and certificate leaf[subject.OU] = \"%@\" "
+                  "and identifier \"%@\""), team, host ? CFSTR("io.easylinklabs.easylink") :
+                  CFSTR("io.easylinklabs.easylink.microphone.driver"));
+        Ref<SecRequirementRef> rule;
+        if (!expression.value ||
+            SecRequirementCreateWithString(expression.value, kSecCSDefaultFlags, &rule.value))
+            return false;
+        const auto status = host
+            ? SecCodeCheckValidity(running.value, kSecCSDefaultFlags, rule.value)
+            : SecStaticCodeCheckValidity(plugin.value, kSecCSDefaultFlags, rule.value);
+        if (status != errSecSuccess) return false;
+    }
+    return true;
+}
+
+bool ownedByPlugin(AudioDeviceID device) {
+    const AudioObjectPropertyAddress translate = {
+        kAudioHardwarePropertyTranslateBundleIDToPlugIn, kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    const AudioObjectPropertyAddress owner = {
+        kAudioObjectPropertyOwner, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain
+    };
+    CFStringRef bundle = CFSTR("io.easylinklabs.easylink.microphone.driver");
+    AudioObjectID plugin = kAudioObjectUnknown, actual = kAudioObjectUnknown;
+    UInt32 size = sizeof(plugin);
+    return AudioObjectGetPropertyData(kAudioObjectSystemObject, &translate, sizeof(bundle),
+               &bundle, &size, &plugin) == noErr && size == sizeof(plugin) && plugin &&
+           AudioObjectGetPropertyData(device, &owner, 0, nullptr, &size, &actual) == noErr &&
+           size == sizeof(actual) && actual == plugin;
+}
+
 OSStatus sendFrame(AudioDeviceID device, const void* bytes, UInt32 count) {
     if (device == kAudioObjectUnknown)
         return kAudioHardwareBadDeviceError;
@@ -22,6 +89,8 @@ int32_t el_mic_open(uint32_t* device) {
     if (!device)
         return kAudioHardwareIllegalOperationError;
     *device = kAudioObjectUnknown;
+    if (!trustedInstallation())
+        return kAudioHardwareIllegalOperationError;
     const AudioObjectPropertyAddress query = {
         kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyElementMain
@@ -34,7 +103,7 @@ int32_t el_mic_open(uint32_t* device) {
     if (status != noErr)
         return status;
     if (size != sizeof(found) || found == kAudioObjectUnknown ||
-        !AudioObjectHasProperty(found, &easy::pcmAddress))
+        !AudioObjectHasProperty(found, &easy::pcmAddress) || !ownedByPlugin(found))
         return kAudioHardwareBadDeviceError;
     *device = found;
     return noErr;

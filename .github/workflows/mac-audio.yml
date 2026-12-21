@@ -48,3 +48,12 @@ jobs:
           lipo libEasyLinkMicClient.a -verify_arch arm64 x86_64
           nm -gU "$binary" | grep ' _EasyLinkMicFactory$'
           ctest --output-on-failure
+      - name: Inspect the staged universal package without installing or publishing
+        run: |
+          bash macos/audio/package.sh build/audio build/staged
+          test -s build/staged/EasyLinkMicrophone.pkg
+          if bash macos/audio/package.sh build/audio build/rejected ABCDE12345 - -; then
+            echo "Ad-hoc signing should have been rejected." >&2
+            exit 1
+          fi
+          test ! -e build/rejected/EasyLinkMicrophone.pkg

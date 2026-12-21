@@ -9,6 +9,8 @@
     <string>io.easylinklabs.easylink.microphone.driver</string>
     <key>CFBundleName</key>
     <string>EasyLink Microphone</string>
+    <key>EasyLinkTeamID</key>
+    <string>${EASYLINK_TEAM_ID}</string>
     <key>CFBundlePackageType</key>
     <string>BNDL</string>
     <key>CFBundleShortVersionString</key>
