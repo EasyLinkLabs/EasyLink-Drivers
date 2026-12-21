@@ -7,7 +7,7 @@ class SimpleFrameGenerator {
     easylink::camera::PipeReader reader_;
 
 public:
-    HRESULT Initialize(IMFMediaType* type, PCWSTR owner) noexcept {
+    HRESULT Initialize(IMFMediaType* type, PCWSTR owner, ULONG writer) noexcept {
         using namespace easylink::camera;
         GUID subtype{};
         UINT32 width = 0, height = 0;
@@ -15,7 +15,7 @@ public:
             subtype != MFVideoFormat_NV12 ||
             FAILED(MFGetAttributeSize(type, MF_MT_FRAME_SIZE, &width, &height)) ||
             width != kWidth || height != kHeight) return MF_E_INVALIDMEDIATYPE;
-        return reader_.Reset(owner);
+        return reader_.Reset(owner, writer);
     }
 
     HRESULT CreateFrame(IMF2DBuffer2* output) noexcept {

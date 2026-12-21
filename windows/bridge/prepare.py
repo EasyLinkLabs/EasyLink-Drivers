@@ -39,16 +39,18 @@ def extract(root, url, sha256):
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         tar.extractall(root, filter="data")
 
-def prepare(root):
+def prepare(root, camera_only=False):
     extract(root, ARCHIVE, SHA256)
     dest = root / "windows" / "easylink"
     dest.mkdir()
-    for path in [HERE / name for name in (
+    sources = [HERE / name for name in (
         "RemoteOutput.h", "RemoteOutput.cpp", "PipeWriter.h", "PipeWriter.cpp", "MediaBlocks.h",
-    )] + [HERE.parent / "camera" / "CameraPipe.h",
-          HERE.parent / "audio" / "AudioFeed.h", HERE.parent / "audio" / "AudioFeed.cpp"]:
+    )] + [HERE.parent / "camera" / name for name in ("CameraPipe.h", "CameraUser.h")]
+    if not camera_only:
+        sources += [HERE.parent / "audio" / name for name in ("AudioFeed.h", "AudioFeed.cpp")]
+        shutil.copyfile(HERE / "easylink_output.dart", root / "lib" / "easylink_output.dart")
+    for path in sources:
         shutil.copyfile(path, dest / path.name)
-    shutil.copyfile(HERE / "easylink_output.dart", root / "lib" / "easylink_output.dart")
     shutil.copyfile(HERE.parents[1] / "LICENSE", dest / "LICENSE")
     cpp = root / "common" / "cpp"
     header = cpp / "include" / "flutter_webrtc.h"
@@ -65,7 +67,7 @@ def prepare(root):
     const auto id = findString(args, "connection");
     const bool ok = outputs_.Command(PeerConnectionForId(id), id,
         findString(args, "track"), findString(args, "kind"),
-        findString(args, "action"), findBoolean(args, "confirmed"));
+        findString(args, "action"), findBoolean(args, "confirmed"), findBoolean(args, "mirror"));
     result->Success(EncodableValue(ok));
     return;
   }
@@ -76,11 +78,12 @@ def prepare(root):
     disable = "      track->set_enabled(GetValue<bool>(enable));"
     replace(impl, disable,
             "      if (!GetValue<bool>(enable)) outputs_.Disable(track_id);\n" + disable)
-    # Zero speaker playout before the answer is sent. The decoded audio sink
-    # is for the dedicated device and does not follow the monitor switch.
-    observer = cpp / "src" / "flutter_peerconnection.cc"
-    store = "    remote_tracks_[track->id().std_string()] = track;\n  }\n  EncodableMap params;"
-    replace(observer, store, """    if (track->kind().std_string() == "audio")
+    if not camera_only:
+        # The lab Dart client uses SetVolume. The camera-only client keeps
+        # upstream mute behavior and never enables a separate audio sink.
+        observer = cpp / "src" / "flutter_peerconnection.cc"
+        store = "    remote_tracks_[track->id().std_string()] = track;\n  }\n  EncodableMap params;"
+        replace(observer, store, """    if (track->kind().std_string() == "audio")
       static_cast<RTCAudioTrack*>(track.get())->SetVolume(0.0);
 """ + store)
     # Unified Plan can emit OnTrack without OnAddStream. In that case the
@@ -105,11 +108,16 @@ def prepare(root):
       renderer->SetVideoTrack(video);
     }""")
     cmake = root / "windows" / "CMakeLists.txt"
-    replace(cmake, '  "application_loopback_capturer.cc"', '''  "easylink/RemoteOutput.cpp"
-  "easylink/PipeWriter.cpp"
-  "easylink/AudioFeed.cpp"
-  "application_loopback_capturer.cc"''')
-    replace(cmake, "  avrt.lib", "  advapi32.lib\n  propsys.lib\n  avrt.lib")
+    extra = ['  "easylink/RemoteOutput.cpp"', '  "easylink/PipeWriter.cpp"']
+    libs = ["  advapi32.lib"]
+    if not camera_only:
+        extra.append('  "easylink/AudioFeed.cpp"')
+        libs.append("  propsys.lib")
+        flags = "target_compile_definitions(${PLUGIN_NAME} PRIVATE FLUTTER_PLUGIN_IMPL)"
+        replace(cmake, flags, flags + "\ntarget_compile_definitions(${PLUGIN_NAME} PRIVATE EASYLINK_LAB_AUDIO)")
+    anchor = '  "application_loopback_capturer.cc"'
+    replace(cmake, anchor, "\n".join(extra + [anchor]))
+    replace(cmake, "  avrt.lib", "\n".join(libs + ["  avrt.lib"]))
     # Also pin the binary download if no preinstalled SDK was provided.
     sdk = root / "third_party" / "CMakeLists.txt"
     replace(sdk, "      STATUS download_status",
@@ -135,14 +143,20 @@ def prepare_client(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
-    parser.add_argument("--client", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--camera-only", action="store_true",
+                      help="Generate a standalone flutter_webrtc plugin without lab audio or UI")
+    mode.add_argument("--client", action="store_true",
                         help="Include the paired EasyLink Android and Windows experiment")
     parser.add_argument("--core", action="store_true",
                         help="Stage pinned EasyLink-Core sources for native builds")
     args = parser.parse_args()
     if args.core and not args.client:
         parser.error("--core needs --client")
-    (prepare_client if args.client else prepare)(args.destination.resolve())
+    if args.client:
+        prepare_client(args.destination.resolve())
+    else:
+        prepare(args.destination.resolve(), camera_only=args.camera_only)
     if args.core:
         root = args.destination.resolve()
         extract(root / "core-source", CORE_ARCHIVE, CORE_SHA256)

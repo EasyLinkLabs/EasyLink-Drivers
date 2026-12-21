@@ -16,15 +16,45 @@ permissions:
 
 jobs:
   camera:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Prepare pinned Windows-Camera and WIL sources
-        run: cmake -S windows/camera -B build-camera -G "Visual Studio 17 2022" -A x64
+        run: cmake -S windows/camera -B build-camera -A x64
       - name: Compile x64 COM source and control utility
         run: cmake --build build-camera --config Release --parallel 2
-      - name: Check records, blackout and local IPC without installing or accessing a camera
-        run: ctest --test-dir build-camera -C Release --output-on-failure
+      - name: Check independent runtime and helper protocol
+        run: |
+          $tools = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dump = (Get-Item "$tools/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          foreach ($file in 'EasyLinkCameraSource.dll','EasyLinkCameraControl.exe') {
+            $deps = & $dump /DEPENDENTS "build-camera/Release/$file"
+            if ($LASTEXITCODE -or ($deps -match '(?i)(msvcp|vcruntime|concrt)[0-9].*\.dll')) {
+              throw "$file requires a separate CRT or inspection failed"
+            }
+          }
+          $status = & build-camera/Release/EasyLinkCameraControl.exe invalid
+          if ($LASTEXITCODE -ne 1 -or $status -ne 'ERROR COMMAND 0x80070057') {
+            throw 'Unexpected control protocol'
+          }
+          exit 0
+      - name: Read synthetic NV12 frames and disconnect blackout through the unregistered DLL
+        run: |
+          ctest --test-dir build-camera -C Release --verbose --no-tests=error
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'Direct DLL and IMFSourceReader passed. This check does not register a device.' >> $env:GITHUB_STEP_SUMMARY
+      - name: Probe session device on the clean hosted Server 2025 image
+        if: >-
+          matrix.runner == 'windows-2025' &&
+          github.repository == 'EasyLinkLabs/EasyLink-Drivers' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        timeout-minutes: 5
+        run: ./windows/camera/system-test.ps1 -Build (Resolve-Path build-camera/Release)

@@ -73,6 +73,11 @@ def adapt(name, text):
 """)
         text = text.replace('        RETURN_IF_FAILED(m_spActivateAttributes->SetUINT32(MF_VIRTUALCAMERA_PROVIDE_ASSOCIATED_CAMERA_SOURCES, 1));', '')
     elif name == "SimpleMediaSource.cpp":
+        text = text.replace('RETURN_IF_FAILED(pActivateAttributes->CopyAllItems(m_spAttributes.get()));',
+                            '''RETURN_IF_FAILED(pActivateAttributes->CopyAllItems(m_spAttributes.get()));
+            // The binding is for our stream only, not public stream metadata.
+            (void)m_spAttributes->DeleteItem(kCameraOwner);
+            (void)m_spAttributes->DeleteItem(kCameraWriterPid);''')
         text = text.replace('Initialize(this, i, MFSampleAllocatorUsage_UsesProvidedAllocator)',
                             'Initialize(this, i, MFSampleAllocatorUsage_UsesProvidedAllocator, pAttributes)')
         text = replace_between(text, '        if (ulPropertyLength <', '    IFACEMETHODIMP SimpleMediaSource::KsMethod',
@@ -84,7 +89,7 @@ def adapt(name, text):
                             'MFSampleAllocatorUsage allocatorUsage, IMFAttributes* activation);')
         text = replace_between(text, '        void SetRGBMask', '    private:')
         text = text.replace('uint32_t m_rgbMask = KSPROPERTY_SIMPLEMEDIASOURCE_CUSTOMCONTROL_COLORMODE_BLUE;',
-                            'wchar_t m_ownerSid[256]{};')
+                            'wchar_t m_ownerSid[256]{};\n        UINT32 m_writerPid{};')
     elif name == "SimpleMediaStream.cpp":
         text = replace_between(text, '#define NUM_IMAGE_ROWS', 'namespace winrt', """
 #define NUM_IMAGE_ROWS 720
@@ -95,7 +100,10 @@ def adapt(name, text):
                             'MFSampleAllocatorUsage allocatorUsage, IMFAttributes* activation\n')
         text = text.replace('        m_parent = pSource;', """
         // A missing or malformed SID never authorizes the pipe reader.
-        if (activation) activation->GetString(kCameraOwner, m_ownerSid, ARRAYSIZE(m_ownerSid), nullptr);
+        if (!activation || FAILED(activation->GetString(kCameraOwner, m_ownerSid, ARRAYSIZE(m_ownerSid), nullptr)))
+            m_ownerSid[0] = 0;
+        if (!activation || FAILED(activation->GetUINT32(kCameraWriterPid, &m_writerPid)))
+            m_writerPid = 0;
         m_parent = pSource;""")
         text = text.replace('NUM_MEDIATYPES = 2', 'NUM_MEDIATYPES = 1')
         text = replace_between(text, '        mediaTypeList[0] =', '        RETURN_IF_FAILED(MFCreateAttributes', """
@@ -108,7 +116,7 @@ def adapt(name, text):
         text = replace_between(text, '        RETURN_IF_FAILED(buffer2D->Lock2DSize', '        RETURN_IF_FAILED(sample->SetSampleTime',
                                '        RETURN_IF_FAILED(m_spFrameGenerator->CreateFrame(buffer2D.get()));\n')
         text = text.replace('m_spFrameGenerator->Initialize(m_spMediaType.get())',
-                            'm_spFrameGenerator->Initialize(m_spMediaType.get(), m_ownerSid)')
+                            'm_spFrameGenerator->Initialize(m_spMediaType.get(), m_ownerSid, m_writerPid)')
         text = text.replace('        m_streamState = MF_STREAM_STATE_STOPPED;',
                             '        m_spFrameGenerator.reset();\n        m_streamState = MF_STREAM_STATE_STOPPED;')
     elif name == 'winrtCommon.cpp':

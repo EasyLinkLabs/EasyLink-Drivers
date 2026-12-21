@@ -6,7 +6,13 @@
 // v1: byte-mode Windows named pipe. Little-endian header followed by a full
 // top-down, tightly packed BT.709 limited-range NV12 image (Y, then UV).
 namespace easylink::camera {
-inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\EasyLinkCamera-v1)";
+// Append the canonical TokenUser SID on each end. The name routes only.
+// Authorization still depends on the ACL and owner verification.
+inline constexpr wchar_t kPipeName[] = LR"(\\.\pipe\EasyLinkCamera-v1-)";
+#ifdef EL_CAMERA_TEST_PIPE
+inline constexpr wchar_t kTestPipe[] = LR"(\\.\pipe\EasyLinkCamera-UnitTest-v1)";
+#endif
+
 inline constexpr std::uint32_t kWidth = 1280;
 inline constexpr std::uint32_t kHeight = 720;
 inline constexpr std::uint32_t kFrameBytes = kWidth * kHeight * 3 / 2;

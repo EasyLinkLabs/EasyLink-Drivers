@@ -31,6 +31,33 @@ int main() {
         frame->pixels[offset - 640] != 65) return 5;
     source.dv = 16;
     if (ToNv12(source, *frame)) return 6;
+    auto mirrored = std::make_unique<VideoBlock>();
+    for (const int w : {1280, 1920}) {
+        const int h = w * 9 / 16;
+        const int p = w + 16, c = p / 2;
+        y.resize(p * h);
+        u.resize(c * h / 2);
+        v.resize(c * h / 2);
+        for (int i = 0; i < p * h; ++i)
+            y[i] = static_cast<uint8_t>(16 + ((i / p + i % p) % 200));
+        for (int i = 0; i < c * h / 2; ++i) {
+            u[i] = static_cast<uint8_t>(16 + ((i / c + i % c) % 80));
+            v[i] = static_cast<uint8_t>(150 + ((i / c + i % c) % 80));
+        }
+        for (const int angle : {0, 90, 180, 270}) {
+            const I420 input{w, h, angle, y.data(), u.data(), v.data(), p, c, c};
+            if (!ToNv12(input, *frame) || !ToNv12(input, *mirrored, true)) return 12;
+            for (int i = 0; i < offset; ++i) {
+                const int x = i % 1280;
+                if (frame->pixels[i] != mirrored->pixels[i + 1279 - x * 2]) return 13;
+            }
+            for (int i = offset; i < offset * 3 / 2; i += 2) {
+                const int other = i + 1278 - (i % 1280) * 2;
+                if (frame->pixels[i] != mirrored->pixels[other] ||
+                    frame->pixels[i + 1] != mirrored->pixels[other + 1]) return 14;
+            }
+        }
+    }
     std::array<int16_t, 960> pcm{};
     AudioBlock audio;
     for (int i = 0; i < 960; ++i) pcm[i] = static_cast<int16_t>(i - 480);
@@ -44,5 +71,5 @@ int main() {
         ToStereo(pcm.data(), 16, 48000, 1, 0, audio)) return 10;
     if (!ToStereo(pcm.data(), 16, 16000, 1, 160, audio) ||
         audio.samples[6] != pcm[1] || audio.samples[959] != pcm[159]) return 11;
-    std::cout << "Padded I420, rotated NV12, letterbox, mono/stereo PCM and malformed input OK\n";
+    std::cout << "Padded 720/1080 I420, rotated and mirrored NV12, letterbox, mono/stereo PCM and malformed input OK\n";
 }

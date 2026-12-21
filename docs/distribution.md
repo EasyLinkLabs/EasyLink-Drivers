@@ -1,12 +1,12 @@
 # 虚拟设备正式分发前的检查项
 
-仓库含开发验证工具和独立实验组件，尚无可给普通用户安装的虚拟设备。以下是公开分发前的依赖和预算项，没有购买证书、提交认证或发布驱动。文件互传无需这些组件。
+Windows 11 x64 摄像头随 v0.4 客户端提供可选安装的测试组件，尚未做发布者签名。系统麦克风和 Mac 虚拟设备仍在实验阶段。以下是稳定发布前的依赖和预算项。文件互传无需这些组件。
 
 ## Windows
 
 | 组件 | 工程与签名 | 还需要确认 |
 | --- | --- | --- |
-| EasyLink Camera | Windows 11 Build 22000 起，使用 [MFCreateVirtualCamera](https://learn.microsoft.com/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera) 和自定义媒体源 CLSID。优先测试当前用户模式，所有用户模式需要管理员权限。按用户态组件评估 DLL、宿主、安装程序的 Authenticode 签名与时间戳。 | 核实媒体源注册、相机隐私设置、系统服务访问权限及卸载清理。Windows Server 构建机的 SDK 回调测试无法证明 Windows 11 能列出摄像头。 |
+| EasyLink Camera | Windows 11 Build 22000 起，使用 [MFCreateVirtualCamera](https://learn.microsoft.com/windows/win32/api/mfvirtualcamera/nf-mfvirtualcamera-mfcreatevirtualcamera) 和自定义媒体源 CLSID。管理员首次安装机器级 COM 源，运行时仅创建当前用户的会话设备。按用户态组件评估 DLL、宿主、安装程序的 Authenticode 签名与时间戳。 | 核实媒体源注册、相机隐私设置、系统服务访问权限及卸载清理。Windows Server 构建机的 SDK 回调测试无法证明 Windows 11 能列出摄像头。 |
 | EasyLink Microphone | [当前实验](../windows/audio/)基于微软 [Simple Audio Sample](https://github.com/microsoft/Windows-driver-samples/tree/bc620750290b6bd463a8168ade5e54255ab9cac7/audio/simpleaudiosample)。正式版须验证端点访问控制、INF、内存队列和电源管理，按 [内核签名策略](https://learn.microsoft.com/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-) 申请 Microsoft 签名。 | 确认组织能注册[硬件开发者计划](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-program-register)，提交时有有效的[关联 EV 证书](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-reqs)。生产方案按目标 Windows 版本评估 HLK 测试和 WHCP 认证。[Attestation 签名](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)不能用于面向零售用户的 Windows Update 分发。 |
 
 **成本待报价。** 分项询价代码签名证书、硬件令牌或托管密钥、续期、测试机及 HLK 兼容性测试。微软文档列出条件和证书机构，没有统一采购价。现有测试 EXE 的发布不代表驱动已获签名。

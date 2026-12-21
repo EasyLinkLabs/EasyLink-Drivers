@@ -20,8 +20,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Prepare a separate camera-only plugin
+        run: |
+          python windows/bridge/prepare.py --camera-only camera-plugin
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Test-Path 'camera-plugin/windows/easylink/AudioFeed.*') -or
+              (Test-Path 'camera-plugin/lib/easylink_output.dart') -or
+              (Select-String -Path 'camera-plugin/windows/CMakeLists.txt' -Pattern 'EASYLINK_LAB_AUDIO|AudioFeed')) {
+            throw 'Lab-only audio or UI in camera plugin'
+          }
       - name: Configure pinned libwebrtc and Windows output adapters
-        run: cmake -S windows/bridge -B output-test -A x64
+        run: |
+          $sources = (Resolve-Path 'camera-plugin/windows/easylink').Path
+          cmake -S windows/bridge -B output-test -A x64 "-Dcamera_sources=$sources"
       - name: Compile camera pipe and dedicated audio feeder
         run: cmake --build output-test --config Release
       - name: Check conversions, permissions, camera reader and disconnect

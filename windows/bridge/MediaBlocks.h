@@ -7,6 +7,7 @@
 #include <cstring>
 
 namespace easylink {
+#ifdef EASYLINK_LAB_AUDIO
 // One 10 ms signed PCM16 stereo block for the dedicated WASAPI input.
 struct AudioBlock {
     std::array<int16_t, 960> samples;
@@ -31,6 +32,8 @@ inline bool ToStereo(const void* data, int bits, int rate, size_t channels,
     return true;
 }
 
+#endif
+
 struct VideoBlock {
     camera::FrameHeader header;
     std::array<uint8_t, camera::kFrameBytes> pixels;
@@ -45,7 +48,7 @@ struct I420 {
 
 // Respect padded strides and rotation. Fit portrait cameras without cropping,
 // stretching faces or leaving pixels from the previous frame in the bars.
-inline bool ToNv12(const I420& src, VideoBlock& output) {
+inline bool ToNv12(const I420& src, VideoBlock& output, bool mirror = false) {
     if (src.w < 2 || src.w > 8192 || src.h < 2 || src.h > 8192 ||
         !src.y || !src.u || !src.v || src.dy < src.w ||
         src.du < (src.w + 1) / 2 || src.dv < (src.w + 1) / 2 ||
@@ -55,12 +58,16 @@ inline bool ToNv12(const I420& src, VideoBlock& output) {
     auto* y = output.pixels.data();
     auto* uv = y + width * height;
     if (src.angle == 0 && src.w == width && src.h == height) {
-        for (int i = 0; i < height; ++i)
-            std::memcpy(y + i * width, src.y + i * src.dy, width);
+        for (int i = 0; i < height; ++i) {
+            const auto* row = src.y + i * src.dy;
+            if (mirror) std::reverse_copy(row, row + width, y + i * width);
+            else std::memcpy(y + i * width, row, width);
+        }
         for (int i = 0; i < height / 2; ++i) {
             for (int j = 0; j < width / 2; ++j) {
-                uv[i * width + j * 2] = src.u[i * src.du + j];
-                uv[i * width + j * 2 + 1] = src.v[i * src.dv + j];
+                const int x = mirror ? width - 2 - j * 2 : j * 2;
+                uv[i * width + x] = src.u[i * src.du + j];
+                uv[i * width + x + 1] = src.v[i * src.dv + j];
             }
         }
         return true;
@@ -82,9 +89,11 @@ inline bool ToNv12(const I420& src, VideoBlock& output) {
             if (src.angle == 90) { sx = b; sy = src.h - 1 - a; }
             if (src.angle == 180) { sx = src.w - 1 - a; sy = src.h - 1 - b; }
             if (src.angle == 270) { sx = src.w - 1 - b; sy = a; }
-            y[(top + j) * width + left + i] = src.y[sy * src.dy + sx];
+            // Mirror after rotation and fitting. Move each UV pair together.
+            const int x = mirror ? width - 1 - left - i : left + i;
+            y[(top + j) * width + x] = src.y[sy * src.dy + sx];
             if (((i | j) & 1) == 0) {
-                auto* pair = uv + (top + j) / 2 * width + left + i;
+                auto* pair = uv + (top + j) / 2 * width + (x & ~1);
                 pair[0] = src.u[sy / 2 * src.du + sx / 2];
                 pair[1] = src.v[sy / 2 * src.dv + sx / 2];
             }

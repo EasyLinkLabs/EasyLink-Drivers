@@ -18,7 +18,6 @@ int main() {
 
     auto reader = std::make_unique<PipeReader>();
     if (FAILED(reader->Reset(owner))) return 4;
-    LocalFree(owner);
     const auto packetSize = static_cast<DWORD>(sizeof(Packet));
     HANDLE producer = CreateNamedPipeW(kTestPipe, PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
         PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
@@ -51,6 +50,16 @@ int main() {
     if (producer == INVALID_HANDLE_VALUE || FAILED(reader->Reset(L"S-1-0-0"))) return 13;
     if (reader->Latest()[0] != 16) return 14;
     if (WriteFile(producer, bytes, 1, &wrote, nullptr)) return 15;
+    CloseHandle(producer);
+    // A same-user process cannot substitute its own pipe for the launcher.
+    producer = CreateNamedPipeW(kTestPipe, PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+        1, packetSize, 0, 100, nullptr);
+    if (producer == INVALID_HANDLE_VALUE || FAILED(reader->Reset(owner, GetCurrentProcessId() + 1)))
+        return 16;
+    LocalFree(owner);
+    if (reader->Latest()[0] != 16) return 17;
+    if (WriteFile(producer, bytes, 1, &wrote, nullptr)) return 18;
     CloseHandle(producer);
     return 0;
 }

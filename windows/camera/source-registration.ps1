@@ -1,4 +1,4 @@
-# Developer staging only. This script is never run by CI or the Flutter app.
+# Developer staging and isolated hosted CI only. Never invoked by Flutter.
 #Requires -RunAsAdministrator
 [CmdletBinding(SupportsShouldProcess)]
 param(

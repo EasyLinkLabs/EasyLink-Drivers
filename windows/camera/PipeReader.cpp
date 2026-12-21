@@ -1,6 +1,7 @@
 #include "PipeReader.h"
 #include <aclapi.h>
 #include <sddl.h>
+#include <strsafe.h>
 
 namespace easylink::camera {
 PipeReader::~PipeReader() {
@@ -26,10 +27,11 @@ void PipeReader::Disconnect() noexcept {
     SecureZeroMemory(&incoming_, sizeof(incoming_));
 }
 
-HRESULT PipeReader::Reset(PCWSTR sid) noexcept {
+HRESULT PipeReader::Reset(PCWSTR sid, ULONG writer) noexcept {
     Disconnect();
     if (expectedOwner_) LocalFree(expectedOwner_);
     expectedOwner_ = nullptr;
+    expectedWriter_ = writer;
     if (!read_.hEvent) {
         read_.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         if (!read_.hEvent) return HRESULT_FROM_WIN32(GetLastError());
@@ -38,7 +40,18 @@ HRESULT PipeReader::Reset(PCWSTR sid) noexcept {
     // writer. Keep the camera usable, but black, until reactivated correctly.
     if (sid && *sid) {
         PSID owner = nullptr;
-        if (ConvertStringSidToSidW(sid, &owner)) expectedOwner_ = owner;
+        if (ConvertStringSidToSidW(sid, &owner)) {
+            LPWSTR canonical = nullptr;
+            if (ConvertSidToStringSidW(owner, &canonical)) {
+                // Derive the path exclusively from Windows' canonical SID.
+                if (lstrcmpW(sid, canonical) == 0 &&
+                    SUCCEEDED(StringCchPrintfW(pipeName_, ARRAYSIZE(pipeName_),
+                                               L"%ls%ls", kPipeName, canonical)))
+                    expectedOwner_ = owner;
+                LocalFree(canonical);
+            }
+            if (!expectedOwner_) LocalFree(owner);
+        }
     }
     retry_ = 0;
     return S_OK;
@@ -46,12 +59,12 @@ HRESULT PipeReader::Reset(PCWSTR sid) noexcept {
 
 bool PipeReader::Connect() noexcept {
     const auto now = GetTickCount64();
-    if (!expectedOwner_ || now < retry_) return false;
+    if (!expectedOwner_ || !expectedWriter_ || now < retry_) return false;
     retry_ = now + 200;
 #ifdef EL_CAMERA_TEST_PIPE
     constexpr auto name = kTestPipe;
 #else
-    constexpr auto name = kPipeName;
+    const auto name = pipeName_;
 #endif
     HANDLE candidate = CreateFileW(name, GENERIC_READ, 0, nullptr, OPEN_EXISTING,
         FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_ANONYMOUS, nullptr);
@@ -63,7 +76,9 @@ bool PipeReader::Connect() noexcept {
     PSID owner = nullptr;
     const DWORD result = GetSecurityInfo(candidate, SE_KERNEL_OBJECT,
         OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &descriptor);
-    const bool allowed = result == ERROR_SUCCESS && owner && EqualSid(expectedOwner_, owner);
+    ULONG server = 0;
+    const bool allowed = result == ERROR_SUCCESS && owner && EqualSid(expectedOwner_, owner) &&
+        GetNamedPipeServerProcessId(candidate, &server) && server == expectedWriter_;
     if (descriptor) LocalFree(descriptor);
     if (!allowed) {
         CloseHandle(candidate);

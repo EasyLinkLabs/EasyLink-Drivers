@@ -1,76 +1,56 @@
-// Current-user MF device lifecycle only. Never registers a COM server, requests
-// elevation, changes privacy settings, or selects the default camera.
-#include <windows.h>
-#include <mfapi.h>
-#include <mfidl.h>
-#include <mfvirtualcamera.h>
-#include <sddl.h>
-#include <wrl/client.h>
+// asInvoker console child. The owning parent closes stdin when sharing ends.
+// No global installation, default selection or privacy changes.
+#include "CameraSession.h"
+#include <tlhelp32.h>
 #include <cstdio>
-#include <cwchar>
+#include <cstring>
 #include <string_view>
-#include "CameraId.h"
 
-using Microsoft::WRL::ComPtr;
-
-static HRESULT BindOwner(IMFVirtualCamera* camera) {
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        return HRESULT_FROM_WIN32(GetLastError());
-    alignas(TOKEN_USER) BYTE storage[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE]{};
-    DWORD length = 0;
-    const BOOL ok = GetTokenInformation(token, TokenUser, storage, sizeof(storage), &length);
-    const auto error = GetLastError();
-    CloseHandle(token);
-    if (!ok) return HRESULT_FROM_WIN32(error);
-    const auto user = reinterpret_cast<const TOKEN_USER*>(storage);
-    LPWSTR sid = nullptr;
-    if (!ConvertSidToStringSidW(user->User.Sid, &sid))
-        return HRESULT_FROM_WIN32(GetLastError());
-    const auto hr = camera->SetString(kCameraOwner, sid);
-    LocalFree(sid);
-    return hr;
+// Obtain the direct launcher from the OS, never from untrusted input.
+static DWORD ParentProcess() noexcept {
+    const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return 0;
+    PROCESSENTRY32W item{};
+    item.dwSize = sizeof(item);
+    DWORD parent = 0;
+    if (Process32FirstW(snapshot, &item)) {
+        do {
+            if (item.th32ProcessID == GetCurrentProcessId()) {
+                parent = item.th32ParentProcessID;
+                break;
+            }
+        } while (Process32NextW(snapshot, &item));
+    }
+    CloseHandle(snapshot);
+    return parent;
 }
 
-static HRESULT ChangeCamera(std::wstring_view action) {
-    ComPtr<IMFVirtualCamera> camera;
-    HRESULT hr = MFCreateVirtualCamera(
-        MFVirtualCameraType_SoftwareCameraSource, MFVirtualCameraLifetime_System,
-        MFVirtualCameraAccess_CurrentUser, kCameraName, kSourceId, nullptr, 0, &camera);
-    if (FAILED(hr)) return hr;
-    if (action == L"enable") {
-        hr = BindOwner(camera.Get());
-        if (SUCCEEDED(hr)) hr = camera->Start(nullptr);
-    } else if (action == L"disable") {
-        hr = camera->Stop();
-    } else {
-        hr = camera->Remove();
-    }
-    const HRESULT shutdown = camera->Shutdown();
-    return FAILED(hr) ? hr : shutdown;
+static int Error(const char* category, HRESULT hr) {
+    std::printf("ERROR %s 0x%08lX\n", category, static_cast<unsigned long>(hr));
+    std::fflush(stdout);
+    return 1;
 }
 
 int wmain(int argc, wchar_t** argv) {
-    const std::wstring_view action = argc == 2 ? argv[1] : L"";
-    if (action != L"enable" && action != L"disable" && action != L"remove") {
-        std::fwprintf(stderr, L"Usage: EasyLinkCameraControl.exe enable|disable|remove\n");
-        return 2;
+    if (argc != 2 || std::wstring_view(argv[1]) != L"serve")
+        return Error("COMMAND", E_INVALIDARG);
+    easylink::camera::CameraSession session;
+    const HRESULT startup = session.Start(ParentProcess());
+    if (FAILED(startup)) {
+        const auto category = session.Category(startup);
+        session.Close();
+        return Error(category, startup);
     }
 
-    HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    if (SUCCEEDED(hr)) {
-        hr = MFStartup(MF_VERSION);
-        if (SUCCEEDED(hr)) {
-            hr = ChangeCamera(action);
-            MFShutdown();
-        }
-        CoUninitialize();
-    }
-    if (FAILED(hr)) {
-        std::fwprintf(stderr, L"EasyLink Camera %ls failed, HRESULT 0x%08lX\n", argv[1],
-                      static_cast<unsigned long>(hr));
-        return 1;
-    }
-    std::wprintf(L"EasyLink Camera %ls succeeded for this user.\n", argv[1]);
+    // No buffering beyond a single line. Treat EOF (including a dead parent)
+    // as stop, and fail closed on malformed or excessively long input.
+    const bool ready = std::puts("READY") >= 0 && std::fflush(stdout) == 0;
+    char input[16]{};
+    const bool valid = ready && (!std::fgets(input, sizeof(input), stdin) ||
+        std::strcmp(input, "stop\n") == 0 || std::strcmp(input, "stop") == 0);
+    const HRESULT cleanup = session.Close();
+    if (FAILED(cleanup)) return Error("CLEANUP", cleanup);
+    if (!ready) return Error("STREAM", HRESULT_FROM_WIN32(ERROR_BROKEN_PIPE));
+    if (!valid) return Error("COMMAND", E_INVALIDARG);
     return 0;
 }
