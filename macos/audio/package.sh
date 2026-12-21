@@ -45,6 +45,9 @@ Path(sys.argv[2]).write_bytes(plistlib.dumps(components))
 print(info['CFBundleVersion'])
 PY
 )"
+# A permissive build-machine umask must not leave the installed driver
+# group-writable. Only change the staged copy after rejecting symlinks.
+chmod -R go-w "$driver"
 plutil -lint "$info" "$tmp/components.plist"
 xcrun lipo "$driver/Contents/MacOS/EasyLinkMicrophone" -verify_arch arm64 x86_64
 for license in LICENSE LICENSE.apple2012 LICENSE.apple2020; do
