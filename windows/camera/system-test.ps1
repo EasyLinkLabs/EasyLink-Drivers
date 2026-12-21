@@ -63,7 +63,7 @@ try {
     'Removed isolated COM registration and test binaries.' >> $env:GITHUB_STEP_SUMMARY
 }
 if ($verified) {
-    'Verified current-user session lifecycle, camera reader NV12 content and blackout on this host.' >> $env:GITHUB_STEP_SUMMARY
+    'Verified current-user session lifecycle, production PipeWriter, two distinct NV12 frames and blackout on this host.' >> $env:GITHUB_STEP_SUMMARY
 }
 # Keep nonzero native codes from a reported capability skip out of pwsh's exit code.
 $global:LASTEXITCODE = 0

@@ -4,6 +4,10 @@
 #include "CameraId.h"
 #include "CameraUser.h"
 #include "FrameCache.h"
+#include "../bridge/PipeWriter.h"
+#if defined(EL_CAMERA_TEST_PIPE) || defined(EL_BRIDGE_TEST_GRANT) || defined(EL_BRIDGE_TEST_SELF)
+#error CameraActivationTest must retain the production writer checks
+#endif
 #include <mferror.h>
 #include <mfreadwrite.h>
 #include <cfgmgr32.h>
@@ -21,12 +25,12 @@ using namespace easylink::camera;
 #define REQUIRE(value) do { if (!(value)) { \
     std::fprintf(stderr, "Failed: %s at line %d\n", #value, __LINE__); return 1; } } while (0)
 
-// This synthetic producer is used on a clean VM. It cannot attach to an
-// existing production pipe. No physical camera, screen or network input.
-class Producer {
+// Only for the unregistered, in-process DLL check. The camera service
+// is not involved in this path, so the current process must be able to read.
+class DirectProducer {
     HANDLE pipe_ = INVALID_HANDLE_VALUE;
 public:
-    ~Producer() { Close(); }
+    ~DirectProducer() { Close(); }
     void Close() {
         if (pipe_ != INVALID_HANDLE_VALUE) {
             DisconnectNamedPipe(pipe_);
@@ -102,9 +106,47 @@ static int Expect(IMFSourceReader* reader, const Image& expected) {
     return 1;
 }
 
+// Real outbound ACL, FrameServer PID check, and periodic revalidation. Keep
+// pumping the reader while the service connects. Only the NV12 pixels and
+// explicit consent renewals are synthetic. A cached first frame cannot pass.
+static int ExerciseWriter(IMFSourceReader* reader, Packet& packet) {
+    easylink::PipeWriter writer;
+    REQUIRE(writer.Start());
+    auto output = std::make_unique<Image>();
+    const auto deadline = GetTickCount64() + 6000;
+    ULONGLONG next = 0, change = 0;
+    bool changed = false;
+    while (GetTickCount64() < deadline) {
+        const auto now = GetTickCount64();
+        if (now >= next) {
+            if (change && now >= change && !changed) {
+                for (auto& pixel : packet.pixels) pixel = static_cast<BYTE>(240 - pixel);
+                changed = true;
+            }
+            REQUIRE(writer.Renew());
+            packet.header.captureTickMs = now;
+            writer.Submit(&packet, sizeof(packet), now);
+            next = now + (1000 + kFps - 1) / kFps;
+        }
+        const auto hr = Receive(reader, *output);
+        CHECK(hr);
+        if (hr == S_OK && *output == packet.pixels) {
+            if (changed) {
+                writer.Stop();
+                std::puts("Production PipeWriter: two distinct NV12 frames through Frame Server passed.");
+                return 0;
+            }
+            if (!change) change = GetTickCount64() + 650; // PID rechecked after 500 ms
+        }
+        Sleep(5);
+    }
+    std::fputs("Frame Server did not deliver both production pipe frames.\n", stderr);
+    return 1;
+}
+
 static int Stream(IMFMediaSource* source, PCWSTR sid, bool direct) {
-    Producer producer;
-    REQUIRE(producer.Open(sid));
+    DirectProducer producer;
+    if (direct) REQUIRE(producer.Open(sid));
     ComPtr<IMFAttributes> attrs;
     CHECK(MFCreateAttributes(&attrs, 1));
     CHECK(attrs->SetUINT32(MF_SOURCE_READER_DISCONNECT_MEDIASOURCE_ON_SHUTDOWN, TRUE));
@@ -157,9 +199,13 @@ static int Stream(IMFMediaSource* source, PCWSTR sid, bool direct) {
     auto packet = std::make_unique<Packet>();
     for (size_t i = 0; i < packet->pixels.size(); ++i)
         packet->pixels[i] = static_cast<BYTE>(32 + (i * 31 + i / kWidth) % 180);
-    REQUIRE(producer.Send(*packet));
-    REQUIRE(Expect(reader.Get(), packet->pixels) == 0);
-    producer.Close();
+    if (direct) {
+        REQUIRE(producer.Send(*packet));
+        REQUIRE(Expect(reader.Get(), packet->pixels) == 0);
+        producer.Close();
+    } else {
+        REQUIRE(ExerciseWriter(reader.Get(), *packet) == 0);
+    }
     REQUIRE(Expect(reader.Get(), *black) == 0);
     CHECK(reader->SetStreamSelection(0, FALSE));
     std::puts("IMFSourceReader: 1280x720 NV12, initial black, full pipe packet, disconnect blackout passed.");
@@ -214,14 +260,38 @@ static int ExerciseDevice(PCWSTR link, PCWSTR sid) {
     return status;
 }
 
+// A separate diagnostic, never a fallback for the controller. Probe the
+// capability only. Do not create, register, enumerate or open any device.
+static int ProbeSupport() {
+    CHECK(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+    CHECK(MFStartup(MF_VERSION));
+    HMODULE sensors = LoadLibraryExW(L"mfsensorgroup.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto supported = sensors ? reinterpret_cast<decltype(&MFIsVirtualCameraTypeSupported)>(
+        GetProcAddress(sensors, "MFIsVirtualCameraTypeSupported")) : nullptr;
+    if (supported) {
+        BOOL available = FALSE;
+        const auto hr = supported(MFVirtualCameraType_SoftwareCameraSource, &available);
+        std::printf("MFIsVirtualCameraTypeSupported: 0x%08lX, supported=%s\n",
+                    static_cast<unsigned long>(hr), FAILED(hr) ? "unknown" : (available ? "yes" : "no"));
+    } else {
+        std::puts("MFIsVirtualCameraTypeSupported: unavailable");
+    }
+    CHECK(MFShutdown());
+    if (sensors) FreeLibrary(sensors);
+    CoUninitialize();
+    return 0;
+}
+
 int wmain(int argc, wchar_t** argv) {
     REQUIRE(argc == 2);
     OwnerSid sid{};
     CHECK(CurrentUserSid(sid));
-    if (std::wstring(argv[1]) == L"--system") {
+    const std::wstring mode = argv[1];
+    if (mode == L"--system" || mode == L"--support") {
         wchar_t env[32]{};
         REQUIRE(GetEnvironmentVariableW(L"RUNNER_ENVIRONMENT", env, ARRAYSIZE(env)) &&
                 std::wstring(env) == L"github-hosted");
+        if (mode == L"--support") return ProbeSupport();
         CameraSession session;
         CHECK(session.Start(GetCurrentProcessId()));
         wchar_t link[2048]{};

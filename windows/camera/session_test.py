@@ -52,6 +52,8 @@ def main():
             os.environ.get("GITHUB_REF") == "refs/heads/main", "Hosted main-branch CI only")
     controller = Path(sys.argv[1]).resolve()
     reader = Path(sys.argv[2]).resolve()
+    # Report the read-only capability probe separately from the real helper.
+    subprocess.run([reader, "--support"], check=True, timeout=15)
     for how in ("stop", "eof", "kill"):
         if not test_session(controller, how):
             return 77

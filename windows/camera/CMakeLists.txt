@@ -46,7 +46,10 @@ target_link_libraries(CameraPipeTest PRIVATE advapi32)
 add_test(NAME pipe COMMAND CameraPipeTest)
 set_tests_properties(pipe PROPERTIES TIMEOUT 15)
 
-add_executable(CameraActivationTest activation_test.cpp)
+# Link the production writer only to the test executable. No test ACL or
+# self-reader exception is permitted when exercising the Frame Server.
+add_executable(CameraActivationTest activation_test.cpp ../bridge/PipeWriter.cpp)
+target_include_directories(CameraActivationTest PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(CameraActivationTest PRIVATE CameraSession mf mfplat mfreadwrite mfuuid cfgmgr32)
 add_dependencies(CameraActivationTest EasyLinkCameraSource)
 add_test(NAME activation COMMAND CameraActivationTest "$<TARGET_FILE:EasyLinkCameraSource>")
