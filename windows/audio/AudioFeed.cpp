@@ -13,8 +13,9 @@
 #include <wrl/client.h>
 #include <initguid.h>
 #include <devpkey.h>
-#include <functiondiscoverykeys_devpkey.h>
+#include <propkeydef.h>
 #include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <cwchar>
 #include <map>
 
