@@ -2,7 +2,9 @@
 
 Windows 和 macOS 上的 EasyLink 虚拟摄像头、麦克风适配与验证工具。
 
-**Windows 11 x64 摄像头已接入 [EasyLink v0.4 客户端](https://github.com/EasyLinkLabs/EasyLink)。** 从[官网](https://easylinklabs.github.io/EasyLink-Web/)获取 v0.4 或更新的测试安装包，在「音视频预览」中选择安装。只传文件或在易连内预览无需安装组件。v0.5 增加 Windows 会议麦克风输出，依赖用户自行安装的第三方 VB-CABLE 标准版。易连自研的 WaveRT 驱动及 macOS 虚拟设备仍为开发实验。
+**Windows 11 x64 摄像头已接入 [EasyLink v0.4 客户端](https://github.com/EasyLinkLabs/EasyLink)。** 从[官网](https://easylinklabs.github.io/EasyLink-Web/)获取 v0.4 或更新的测试安装包，在「音视频预览」中选择安装。只传文件或在易连内预览无需安装组件。v0.5 增加 Windows 会议麦克风输出，依赖用户自行安装的第三方 VB-CABLE 标准版。易连自研的 WaveRT 驱动仍为开发实验。
+
+**v0.6 已接入 Mac 开发构建。** 使用[当前客户端的 Mac 构建流程](https://github.com/EasyLinkLabs/EasyLink/blob/main/NATIVE.md)接入远端轨道和安装状态。安卓手机授权后在 Mac 上可预览画面和试听。会议输出需要 macOS 13 或更高版本、签名和用户批准。临时签名应用不能激活摄像头扩展，也不能把手机声音写入系统麦克风。组件尚未公开分发。
 
 ## 组件与测试
 
@@ -13,7 +15,7 @@ Windows 摄像头使用 Media Foundation 用户态媒体源。首次安装和卸
 | 平台 | 摄像头 | 麦克风 | WebRTC 接入 |
 | --- | --- | --- | --- |
 | Windows 11 x64 | [Media Foundation 媒体源与控制程序](windows/camera/) | [WaveRT 驱动与专用 WASAPI 写入端](windows/audio/) | [客户端视频与音频接入](windows/bridge/) |
-| macOS 13+ | [Core Media I/O Camera Extension](macos/camera/) | [Core Audio HAL 插件](macos/audio/) | [视频与组合实验客户端](macos/bridge/) · [音频接入](macos/audio/rtc/) |
+| macOS 13+ | [Core Media I/O Camera Extension](macos/camera/) | [Core Audio HAL 插件](macos/audio/) | [当前客户端与旧版实验验证](macos/bridge/) · [音频接入](macos/audio/rtc/) |
 
 目前各组件分开编译和测试。桌面端配对需要 EasyLink-Core 生成临时身份。接入测试区分轨道授权、数据写入和系统设备三个环节。仅生成客户端不会注册虚拟设备。
 

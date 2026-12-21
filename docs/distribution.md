@@ -1,6 +1,6 @@
 # 虚拟设备正式分发前的检查项
 
-Windows 11 x64 摄像头随 v0.4 客户端提供可选安装的测试组件，尚未做发布者签名。v0.5 支持配合用户独立安装的 [VB-CABLE 标准版](https://vb-audio.com/Cable/)输出会议麦克风。VB-CABLE 属于第三方非开源程序，应按[厂商许可](https://vb-audio.com/Services/licensing.htm)使用。易连只通过系统 WASAPI 接口定向输出，不分发或安装该驱动。自研 WaveRT 系统麦克风和 Mac 虚拟设备仍在实验阶段。以下是稳定发布前的依赖和预算项。文件互传无需这些组件。
+Windows 11 x64 摄像头随 v0.4 客户端提供可选安装的测试组件，尚未做发布者签名。v0.5 支持配合用户独立安装的 [VB-CABLE 标准版](https://vb-audio.com/Cable/)输出会议麦克风。VB-CABLE 属于第三方非开源程序，应按[厂商许可](https://vb-audio.com/Services/licensing.htm)使用。易连只通过系统 WASAPI 接口定向输出，不分发或安装该驱动。自研 WaveRT 系统麦克风仍在实验阶段。v0.6 把 Mac 组件接入了开发构建，尚未取得完整发布签名。以下是稳定发布前的依赖和预算项。文件互传无需这些组件。
 
 ## Windows
 
@@ -13,10 +13,12 @@ Windows 11 x64 摄像头随 v0.4 客户端提供可选安装的测试组件，�
 
 ## macOS
 
+[本地打包和公证步骤](https://github.com/EasyLinkLabs/EasyLink/blob/main/SIGNING.md)使用同一团队的 Developer ID Application 和 Installer 身份，分别构建嵌入摄像头扩展的应用与独立麦克风包。两者都要通过签名和公证检查。CI 中的无签组件仅用于验证构建、包内容和拒绝未授权的访问，不要直接安装。
+
 | 组件 | 工程与签名 | 还需要确认 |
 | --- | --- | --- |
 | EasyLink Camera | [Core Media I/O Camera Extension](https://developer.apple.com/documentation/coremediaio/creating-a-camera-extension-with-core-media-i-o) 从 macOS 12.3 提供，本项目先验收 13 及以上。宿主捆绑扩展、配置 System Extension 权限，宿主与扩展共享 App Group。 | 验证团队签名、描述文件、用户批准、撤销授权及升级卸载。独立进程需要限制 IPC 访问，客户端退出后清除旧帧。 |
-| EasyLink Microphone | [当前实验](../macos/audio/)使用 [Core Audio HAL 插件](https://developer.apple.com/documentation/coreaudio/creating-an-audio-server-driver-plug-in)。Apple 样例将组件安装至 `/Library/Audio/Plug-Ins/HAL` 并重启。 | 评估管理员授权、安装包签名、音频服务实时线程安全、格式协商及重启恢复。不能假定样例的安装方式或音频格式符合产品要求。 |
+| EasyLink Microphone | [当前组件](../macos/audio/)使用 [Core Audio HAL 插件](https://developer.apple.com/documentation/coreaudio/creating-an-audio-server-driver-plug-in)。Apple 样例将组件安装至 `/Library/Audio/Plug-Ins/HAL` 并重启。 | 评估管理员授权、安装包签名、音频服务实时线程安全、格式协商及重启恢复。不能假定样例的安装方式或音频格式符合产品要求。 |
 
 站外分发按 [Apple 公证要求](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)准备 Developer ID 签名，应用和命令行工具启用 Hardened Runtime，检查嵌套组件、安装包签名及时间戳，以 `notarytool` 提交并装订票据。验收 Gatekeeper 在干净系统和离线环境的行为。
 
