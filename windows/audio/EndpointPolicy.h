@@ -110,17 +110,25 @@ inline Selection Select(const std::vector<Endpoint>& endpoints, const Defaults& 
 #endif
   if (!target || !capture || Equal(target->id, capture->id)) return {"incompatible"};
   // All three roles and every endpoint on this adapter, including 16 Ch.
-  for (const auto& id : defaults) {
+  bool playback = false, communication = false;
+  for (size_t role = 0; role < defaults.size(); ++role) {
+    const auto& id = defaults[role];
     if (id.empty()) continue; // E_NOTFOUND, no default configured for this role
     bool known = false;
     for (const auto& e : endpoints) {
       if (!e.render || !Equal(e.id, id)) continue;
-      if (Equal(e.adapter.node, node)) return {"default_output"};
+      if (Equal(e.adapter.node, node)) {
+        if (role == 2) communication = true;
+        else playback = true;
+      }
       if (e.adapter.node.empty()) return {"unavailable"};
       known = true;
     }
     if (!known) return {"changed"};
   }
+  if (playback && communication) return {"default_output"};
+  if (communication) return {"default_communications"};
+  if (playback) return {"default_playback"};
   return {"ready", index};
 }
 } // namespace easylink::audio

@@ -47,7 +47,7 @@ void Policy() {
   check({headset, input, wide, output}, "missing");
   check({headset, feed}, "incompatible");
   roles[2] = feed.id;
-  check({headset, feed, microphone}, "default_output");
+  check({headset, feed, microphone}, "default_communications");
 #else
   check({headset, feed, microphone}, "missing"); // lab is never a fallback
   check({headset, input}, "pair_missing");
@@ -58,7 +58,7 @@ void Policy() {
   check({headset, input, compact, output}, "ready");
   check({headset, compact, output}, "pair_missing");
   roles[0] = compact.id;
-  check({headset, compact, output, input}, "default_output");
+  check({headset, compact, output, input}, "default_playback");
   roles[0] = headset.id;
   auto disguised = compact;
   disguised.adapter = headset.adapter;
@@ -69,13 +69,18 @@ void Policy() {
   check(routes, "ready");
   for (size_t role = 0; role < roles.size(); ++role) {
     roles[role] = input.id;
-    check(routes, "default_output");
+    check(routes, role == 2 ? "default_communications" : "default_playback");
     roles[role] = wide.id;
-    check(routes, "default_output");
+    check(routes, role == 2 ? "default_communications" : "default_playback");
     roles[role] = L"device-removed";
     check(routes, "changed");
     roles[role] = headset.id;
   }
+  roles[0] = input.id;
+  roles[2] = wide.id;
+  check(routes, "default_output");
+  roles[0] = roles[2] = headset.id;
+  check(routes, "ready");
   auto old = vb;
   old.version = L"3.3.1.7";
   input.adapter = output.adapter = old;

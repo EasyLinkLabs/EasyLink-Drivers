@@ -24,6 +24,8 @@
 | `port_name` / `port_type` | 未知端口描述或播放端类型异常。16ch 和 16 Ch 均排除。 |
 | `pair_missing` / `incompatible` | 缺少一端或端点 ID 异常。 |
 | `ambiguous` | 存在多组或重复端点，请只保留一组。 |
+| `default_playback` | 修改默认播放设备。 |
+| `default_communications` | 修改默认通信播放设备。 |
 | `default_output` | 请把系统与通信默认播放设备切回耳机或扬声器。 |
 | `busy` | 独占受限或端点被占用，请检查设备设置并关闭占用程序。 |
 | `format` | 需要独占 48 kHz、双声道、16 位 PCM。 |
