@@ -23,6 +23,7 @@ public:
     void Disconnect(const std::string& connection);
     void Disable(const std::string& track);
 #ifdef EASYLINK_DESKTOP_AUDIO
+    double ReadLevel(const std::string& connection, const std::string& track);
     static void Silence(libwebrtc::RTCMediaTrack* track);
     bool Monitor(libwebrtc::RTCPeerConnection* pc, const std::string& connection,
                  const std::string& track, bool enabled);
@@ -37,6 +38,8 @@ private:
     std::string status_ = "unavailable";
 #endif
 #ifdef EASYLINK_DESKTOP_AUDIO
+    class Meter;
+    std::unique_ptr<Meter> meter_;
     class Listener;
     std::unique_ptr<Listener> listener_;
 #endif

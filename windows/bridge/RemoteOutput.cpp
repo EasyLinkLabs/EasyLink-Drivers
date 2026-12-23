@@ -15,6 +15,7 @@
 #endif
 #include <condition_variable>
 #include <thread>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -193,6 +194,42 @@ private:
 #ifdef EASYLINK_DESKTOP_AUDIO
 // Playout is an explicit, separate lease. The watchdog runs independently
 // of Dart's event loop. Endpoint checks never run in the PCM callback.
+// WebRTC inbound stats can measure muted playout. Measure the remote
+// track before playout gain, without retaining PCM or opening any device.
+class RemoteOutput::Meter final : public AudioTrackSink {
+public:
+    const std::string connection, trackId;
+    Meter(const std::string& owner, const std::string& id, RTCAudioTrack* track)
+        : connection(owner), trackId(id), source_(track) { source_->AddSink(this); }
+    ~Meter() override { source_->RemoveSink(this); }
+    void OnData(const void* data, int bits, int, size_t channels, size_t frames) override {
+        if (!data || bits != 16 || !frames || frames > 9600 || !channels || channels > 8) return;
+        const auto* pcm = static_cast<const int16_t*>(data);
+        const size_t count = channels * frames;
+        uint64_t energy = 0;
+        for (size_t i = 0; i < count; ++i) {
+            const int32_t value = pcm[i];
+            energy += static_cast<uint64_t>(value * value);
+        }
+        // Peak block mean square since the UI last polled. -1 means no samples.
+        const auto power = static_cast<int32_t>(energy / count);
+        auto old = peak_.load();
+        while (power > old && !peak_.compare_exchange_weak(old, power)) {}
+    }
+    double Read() {
+        const auto power = peak_.exchange(-1);
+        return power < 0 ? -1.0 : std::sqrt(static_cast<double>(power)) / 32768.0;
+    }
+private:
+    scoped_refptr<RTCAudioTrack> source_;
+    std::atomic<int32_t> peak_{-1};
+};
+
+double RemoteOutput::ReadLevel(const std::string& connection, const std::string& track) {
+    if (!meter_ || meter_->connection != connection || meter_->trackId != track) return -1.0;
+    return meter_->Read();
+}
+
 class RemoteOutput::Listener final {
 public:
     Listener(const std::string& owner, const std::string& id, RTCAudioTrack* track)
@@ -259,6 +296,8 @@ bool RemoteOutput::Monitor(RTCPeerConnection* pc, const std::string& connection,
     if (!enabled) {
         if (same) listener_.reset();
         Silence(source.get());
+        if (source && (!meter_ || meter_->connection != connection || meter_->trackId != track))
+            meter_ = std::make_unique<Meter>(connection, track, static_cast<RTCAudioTrack*>(source.get()));
         return same || source;
     }
     if (mic_ || !source) {
@@ -344,6 +383,7 @@ void RemoteOutput::Disconnect(const std::string& connection) {
     if (camera_ && camera_->connection == connection) camera_.reset();
 #ifdef EASYLINK_DESKTOP_AUDIO
     if (listener_ && listener_->connection == connection) listener_.reset();
+    if (meter_ && meter_->connection == connection) meter_.reset();
 #endif
 #ifdef EASYLINK_ENABLE_AUDIO
     if (mic_ && mic_->connection == connection) mic_.reset();
@@ -353,6 +393,7 @@ void RemoteOutput::Disable(const std::string& track) {
     if (camera_ && camera_->trackId == track) camera_.reset();
 #ifdef EASYLINK_DESKTOP_AUDIO
     if (listener_ && listener_->trackId == track) listener_.reset();
+    if (meter_ && meter_->trackId == track) meter_.reset();
 #endif
 #ifdef EASYLINK_ENABLE_AUDIO
     if (mic_ && mic_->trackId == track) mic_.reset();

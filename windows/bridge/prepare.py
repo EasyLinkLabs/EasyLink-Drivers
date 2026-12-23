@@ -75,6 +75,13 @@ def prepare(root, camera_only=False, desktop=False):
     result->Success(EncodableValue(true));
     return;
   }
+  if (method_call.method_name() == "easylinkAudioLevel" && method_call.arguments() &&
+      TypeIs<EncodableMap>(*method_call.arguments())) {
+    const auto args = GetValue<EncodableMap>(*method_call.arguments());
+    result->Success(EncodableValue(outputs_.ReadLevel(findString(args, "connection"),
+        findString(args, "track"))));
+    return;
+  }
   if (method_call.method_name() == "easylinkAudioStatus") {
     if (method_call.arguments() && TypeIs<EncodableMap>(*method_call.arguments()) &&
         findBoolean(GetValue<EncodableMap>(*method_call.arguments()), "last")) {

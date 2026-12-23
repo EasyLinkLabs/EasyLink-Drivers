@@ -125,6 +125,9 @@ void Exercise(RTCPeerConnectionFactory& factory) {
     send(35);
     Require(!monitor(true) && !AudioFeed::blocks && audio("renew", false), "unmute only feed");
     send(50);
+    Require(output.ReadLevel("other", "tone") < 0 && output.ReadLevel("pc", "other") < 0, "meter scope");
+    const auto level = output.ReadLevel("pc", "tone");
+    Require(level > 0.01 && level <= 1.0, "meter reads remote PCM with playout disabled");
     Require(AudioFeed::audible > 0 && !meter.audible && easylink::images > 0, "isolated PCM and video");
     Require(audio("renew", true) && !AudioFeed::pending, "mute clears pending audio");
     const int silent = AudioFeed::blocks, frames = easylink::images;
@@ -162,6 +165,7 @@ void Exercise(RTCPeerConnectionFactory& factory) {
     output.Disconnect("pc");
     const int last = AudioFeed::blocks;
     send(30);
+    Require(output.ReadLevel("pc", "tone") < 0, "disconnected meter cleared");
     Require(!AudioFeed::pending && AudioFeed::blocks == last && !audio("renew", false), "disconnect");
     std::cout << "Synthetic WebRTC: feed=" << last << " non-silent=" << AudioFeed::audible
               << " video=" << easylink::images << " monitor positive control=" << heard
